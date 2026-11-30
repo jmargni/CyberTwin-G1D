@@ -1,5 +1,5 @@
 #!/bin/bash
-# Model demo (loop 1): the AI model drives the arms (packing), every chunk cleared by the PEP.
+# Autonomous loop demo: the AI model drives the arms (packing), every chunk cleared by the PEP.
 # Starts twin + PEP, simulator, model server on :8000 and the adapter, in tmux session 'g1d-demo'.
 #
 #   bash scripts/demo_model.sh

@@ -6,7 +6,7 @@ moves only if the PEP allows it, and multi-step actions run only after the human
 is ours (Python standard library). The model runs locally on a CPU, so no prompt leaves the machine.
 
 Reference for the tools, skills and eval: [MCP.md](MCP.md). PEP rules: [POLICIES.md](POLICIES.md). Slides with the loop
-diagram: [DGS-G1D-prompt-loop-v1.pptx](DGS-G1D-prompt-loop-v1.pptx).
+diagram: [DGS-G1D-prompt-loop-v2.pptx](DGS-G1D-prompt-loop-v2.pptx) (slide 2: the two loops side by side, slide 3: autonomous, slide 4: operator).
 
 ## Where it sits
 
@@ -24,17 +24,17 @@ place as the Comandi page: `/api/command`, PEP check #1.
                                  ▼
                   PEP check #1  /api/command  (twin :3000)  ──► SIEM events.jsonl ─► Wazuh
                                  │ target pose
- Loop 2 (command)                ▼
+ Operator loop                   ▼
                   command relay twin_policy_server.py :8000 ─► adapter robot_client.py ─► PEP check #2 ─► DDS ─► sim/robot
- Loop 1 (model)   model server (WMA / replay)       :8000 ─┘
+ Autonomous loop  model server (WMA / replay)       :8000 ─┘
 ```
 
 | Loop | What drives the arms | What the prompt can do |
 |---|---|---|
-| **Loop 2, command** | the twin's target pose, carried by the command relay | everything: single commands, sequences, skills (`--loop command`) |
-| **Loop 1, model** | the AI model's action chunks | supervise only: `get_state`, `get_events`, `arm`, `disarm`, `stop`, `estop` (`--loop model`) |
+| **Operator loop** (`command`) | the twin's target pose, carried by the command relay | everything: single commands, sequences, skills (`--loop command`) |
+| **Autonomous loop** (`model`) | the AI model's action chunks | supervise only: `get_state`, `get_events`, `arm`, `disarm`, `stop`, `estop` (`--loop model`) |
 
-Only one process holds :8000, so the model and the console never drive the arms together. In loop 2 the
+Only one process holds :8000, so the model and the console never drive the arms together. In the operator loop the
 simulator executes arm and gripper commands; `move` and `height` change the twin only.
 
 ## Components
@@ -98,7 +98,7 @@ python3 services/mcp/g1d_web.py                                                 
 Open http://localhost:3002, or use the **PROMPT** link in the console sidebar. The CLI alternative to terminal 3 is
 `python3 services/mcp/g1d_agent.py`.
 
-### B. Command loop (loop 2): Comandi page + prompt page + simulator
+### B. Operator loop: Comandi page + prompt page + simulator
 
 ```
 bash scripts/demo_command.sh            # tmux 'g1d-demo': twin, sim, console (relay), client (adapter), llm, prompt
@@ -110,7 +110,7 @@ bash scripts/demo_command.sh            # tmux 'g1d-demo': twin, sim, console (r
 3. Drive from the **Comandi** page (http://localhost:3000/#commands) or the **prompt page** (http://localhost:3002).
    Both go through PEP check #1 and then check #2 at the adapter.
 
-### C. Model loop (loop 1): AI model + supervising prompt
+### C. Autonomous loop: AI model + supervising prompt
 
 ```
 bash scripts/demo_model.sh              # tmux 'g1d-demo': twin, sim, replay model, client, llm, prompt (--loop model)
@@ -126,6 +126,14 @@ PROMPT=0 bash scripts/demo_command.sh   # without the LLM and prompt page
 BIND=0.0.0.0 bash scripts/demo_command.sh   # reachable from the LAN (no login on these pages: lab network only)
 tmux attach -t g1d-demo                 # Ctrl-b w to pick a window, Ctrl-b d to detach
 tmux kill-session -t g1d-demo           # tear down (a llama-server started outside the session keeps running)
+```
+
+Switch a running demo between the loops without restarting twin, sim and adapter (swaps the :8000 window and
+the prompt page's `--loop`; reload the page afterwards):
+
+```
+bash scripts/demo_loop.sh model     # autonomous loop: replay model, the prompt supervises
+bash scripts/demo_loop.sh command   # operator loop: command relay
 ```
 
 If a llama-server already answers on :8081, the demo reuses it. The first answer takes about 40 s while the model
@@ -157,8 +165,8 @@ Qwen3 4B scored 27/27 (about 14 s per prompt on a 4-core laptop CPU, `-c 4096 -t
 
 ## Known limits
 
-- In loop 2 the simulator executes only arms and gripper (`move`/`height` affect the twin).
-- No control token yet: the operator and the prompt can both send commands in loop 2; the PEP checks both.
-- Loop 1 has no `set_task` (the prompt cannot change the model's task).
+- In the operator loop the simulator executes only arms and gripper (`move`/`height` affect the twin).
+- No control token yet: the operator and the prompt can both send commands in the operator loop; the PEP checks both.
+- The autonomous loop has no `set_task` (the prompt cannot change the model's task).
 - The agent keeps about the last 40 messages of the conversation; older turns are forgotten.
 - The LLM's summary of a stopped plan can be wrong; the step trace on the page is the authoritative record.

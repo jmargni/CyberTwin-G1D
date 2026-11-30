@@ -2,15 +2,15 @@
 """G1-D MCP server: the one tool layer between an LLM and the command loop. Python standard library only.
 
 MCP over stdio (newline-delimited JSON-RPC 2.0): initialize, ping, tools/list, tools/call.
-Every motion tool becomes a POST /api/command to the twin, so each command passes the PEP (and, in loop 2,
+Every motion tool becomes a POST /api/command to the twin, so each command passes the PEP (and, in the operator loop,
 a second time as a chunk at the adapter). The server fixes what the LLM must never choose: principal
 ('assistant'), request_id, timestamp, target and via. No privileged action (reset/enforce/restore), no
 defense channel, no trajectory, no generic "send any command" tool.
 
   python3 services/mcp/g1d_mcp.py --twin_url http://127.0.0.1:3000 --loop command
 
---loop command (loop 2, relay on :8000): single commands, sequences and skills (skills.json).
---loop model   (loop 1, the model owns the arms): read tools plus arm/disarm/stop/estop only.
+--loop command (operator loop, relay on :8000): single commands, sequences and skills (skills.json).
+--loop model   (autonomous loop, the model owns the arms): read tools plus arm/disarm/stop/estop only.
 Sequences and skills are two-step: plan_* returns the expanded steps and a plan_id, execute_plan runs them.
 The MCP client must show the plan to the human and call execute_plan only after they approve it.
 """
@@ -96,7 +96,10 @@ class G1DServer:
             'home': 'Go back to the start pose: arms, grippers open, column down. The robot stays armed.',
             'move': f"Drive the base: v m/s (|v|<={mv['v_max']}), w rad/s (|w|<={mv['w_max']}), duration s (<= {mv['duration_max']}).",
             'height': f'Set the column height in m (0..{hmax}).',
-            'joint': 'Set one arm joint angle in rad (URDF limits apply). Use small steps.',
+            'joint': 'Set one arm joint angle in rad (URDF limits apply). Use small steps. Directions (URDF): '
+                     '*_shoulder_pitch_joint negative = arm forward and up (raise the arm: start pose about -0.4, -1.5 = arm '
+                     'horizontal forward), positive = arm backward and down; left_shoulder_roll_joint positive and '
+                     'right_shoulder_roll_joint negative = arm out to the side; *_elbow_joint positive = bend the elbow more.',
             'gripper': 'Open or close both grippers.',
         }
         self.tools = {

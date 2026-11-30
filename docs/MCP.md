@@ -4,7 +4,7 @@ Overview of the whole loop, its security layers and the demo commands: [MCP-LOOP
 
 `services/mcp/g1d_mcp.py` is an MCP server (stdio, JSON-RPC 2.0, Python standard library only) that lets an
 LLM command the G1-D through the PEP. It is the only part that talks to the loop: every motion tool is a
-`POST /api/command` as principal `assistant`, so it gets the same checks as the Comandi page (and, in loop 2,
+`POST /api/command` as principal `assistant`, so it gets the same checks as the Comandi page (and, in the operator loop,
 a second check as a chunk at the adapter).
 
 ```
@@ -16,8 +16,8 @@ human ─► MCP client + LLM ─► g1d_mcp.py (stdio) ─► PEP /api/command 
 The MCP client starts the server as a subprocess:
 
 ```
-python3 services/mcp/g1d_mcp.py --twin_url http://127.0.0.1:3000 --loop command   # loop 2
-python3 services/mcp/g1d_mcp.py --loop model                                      # loop 1: supervise only
+python3 services/mcp/g1d_mcp.py --twin_url http://127.0.0.1:3000 --loop command   # operator loop
+python3 services/mcp/g1d_mcp.py --loop model                                      # autonomous loop: supervise only
 ```
 
 Test it by hand (one JSON-RPC message per line):
@@ -30,7 +30,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol
 
 ## Tools
 
-| Tool | Loop 2 | Loop 1 | What it does |
+| Tool | Operator loop | Autonomous loop | What it does |
 |---|---|---|---|
 | `get_state`, `get_events` | ✓ | ✓ | read only: robot state, last PEP decisions (structured, messages truncated) |
 | `arm`, `disarm`, `stop`, `estop` | ✓ | ✓ | single PEP commands |
@@ -39,7 +39,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol
 | `plan_skill(name, params)` | ✓ | — | expands a named action from `skills.json` into steps and returns a `plan_id` |
 | `execute_plan(plan_id)` | ✓ | — | runs the plan step by step; stops at the first step that is not ALLOW |
 
-In loop 2 the simulator executes arm and gripper commands (the relay carries only those); `move` and
+In the operator loop the simulator executes arm and gripper commands (the relay carries only those); `move` and
 `height` act on the twin.
 
 ## Safety rules built into the server
@@ -87,7 +87,7 @@ A plan shows up as a card with **Esegui / Annulla**, and nothing moves until you
 thinking or a plan is running. The twin is unchanged.
 
 ```
-python3 server.py                      # or bash scripts/demo_command.sh for the full loop 2
+python3 server.py                      # or bash scripts/demo_command.sh for the full operator loop
 python3 services/mcp/g1d_web.py        # http://127.0.0.1:3002  (--twin_url, --llm_url, --port)
 ```
 

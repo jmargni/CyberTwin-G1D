@@ -1,5 +1,5 @@
 #!/bin/bash
-# Command demo (loop 2): the operator drives the arms from the twin's Comandi page.
+# Operator loop demo: the operator drives the arms from the twin's Comandi page.
 # Starts twin + PEP, simulator, command relay on :8000 and the adapter, in tmux session 'g1d-demo'.
 # Each command is cleared twice by the PEP: at the page, then as a chunk at the adapter.
 #
