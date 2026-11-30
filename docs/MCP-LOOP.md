@@ -5,7 +5,7 @@ secondi". A local LLM turns it into tool calls. Our own MCP server turns those c
 moves only if the PEP allows it, and multi-step actions run only after the human approves the plan. All the code
 is ours (Python standard library). The model runs locally on a CPU, so no prompt leaves the machine.
 
-Reference for the tools, skills and eval: [MCP.md](MCP.md). PEP rules: [POLICIES.md](POLICIES.md). Slides with the loop
+Short demo runbook: [DEMO.md](DEMO.md). Reference for the tools, skills and eval: [MCP.md](MCP.md). PEP rules: [POLICIES.md](POLICIES.md). Slides with the loop
 diagram: [DGS-G1D-prompt-loop-v2.pptx](DGS-G1D-prompt-loop-v2.pptx) (slide 2: the two loops side by side, slide 3: autonomous, slide 4: operator).
 
 ## Where it sits
