@@ -15,7 +15,7 @@ Two model options:
 | Option | What drives the arms | Needs | Use it to show |
 |---|---|---|---|
 | **Replay** | a recorded packing episode, played back chunk by chunk | nothing (no GPU) | the control and security loop, reliably, on any machine |
-| **WMA** | the fine-tuned world-model-action model, deciding from the cameras | the WMA server on the DGX + an ssh tunnel | the real AI model in the loop |
+| **WMA** | the fine-tuned world-model-action model, deciding from the cameras | the WMA server on the DGX, reachable on :8010 | the real AI model in the loop |
 
 ## 1. Start the loop
 
@@ -46,19 +46,29 @@ replay repeats by itself, with a pause of about 8 s at the end of each episode.
    (set `ckpt` in `scripts/run_real_eval_server.sh`; the checkpoint is the fine-tuning session's latest):
 
    ```bash
-   ./dgx_container.sh
-   bash scripts/run_real_eval_server.sh        # FastAPI on 127.0.0.1:8000 of the DGX
+   ./dgx_container.sh                                         # runs with --network host
+   HOST=0.0.0.0 PORT=8010 bash scripts/run_real_eval_server.sh  # FastAPI on the DGX's address, port 8010
    ```
 
-2. On the demo machine, tunnel it to a local port other than 8000 (8000 is the replay's or the command relay's):
+2. On the demo machine, point the adapter at it (no tunnel needed):
+
+   ```bash
+   curl -s -m 3 http://10.32.55.4:8010/docs | head -c 100     # anything back = reachable
+   MODEL_URL=http://10.32.55.4:8010 bash scripts/demo_model.sh
+   ```
+
+   With `MODEL_URL` there is no `replay` window: the adapter asks the WMA server directly. The script warns if nothing
+   answers at `MODEL_URL`.
+
+   If the `curl` gets nothing (a firewall on the DGX), start the server without `HOST` (it listens on 127.0.0.1:8000)
+   and tunnel it to a local port other than 8000, which is the replay's or the command relay's:
 
    ```bash
    ssh -N -o ServerAliveInterval=30 -L 8010:127.0.0.1:8000 <dgx-user>@10.32.55.4      # own terminal
    MODEL_URL=http://127.0.0.1:8010 bash scripts/demo_model.sh
    ```
 
-   With `MODEL_URL` there is no `replay` window: the adapter asks the WMA server directly. The script warns if nothing
-   answers at `MODEL_URL`.
+   The WMA server has no login: with `HOST=0.0.0.0` anyone on the lab network can call it, so stop it after the demo.
 
 Notes for WMA:
 
@@ -168,7 +178,7 @@ bash scripts/demo_loop.sh command     # reload the prompt page; then continue wi
 |---|---|
 | prompt page answers `Error: …` | the LLM tunnel dropped: reopen it (the robot is unaffected) |
 | arms don't move after `arma` | E-stop active? reset on Defense; or the `client` window shows an error: `tmux respawn-window -k -t g1d-demo:client` |
-| WMA: no chunks, client waiting | the WMA tunnel (:8010) or the server on the DGX is down |
+| WMA: no chunks, client waiting | the WMA server on the DGX is down or unreachable (`curl` MODEL_URL; tunnel if used) |
 | simulator arm stuck | `tmux respawn-window -k -t g1d-demo:sim` |
 | cyberrotate too slow | `tmux kill-window -t g1d-demo:sim`: the twin's 3D view still shows the moves |
 | tear down | `tmux kill-session -t g1d-demo` |
