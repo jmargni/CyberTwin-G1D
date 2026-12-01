@@ -102,7 +102,7 @@ Client-side guardrails (the PEP stays the final check):
 
 ## Choosing the model
 
-`scripts/agent_eval.py` sends 25 prompts (English and Italian: single commands, skills, sequences, and
+`scripts/agent_eval.py` sends 28 prompts (English and Italian: single commands, skills, sequences, and
 requests that must be refused) and scores the model's first tool call. Nothing is executed, so no twin is
 needed. Run it once per model and keep the smallest one that passes:
 

@@ -41,7 +41,7 @@ simulator executes arm and gripper commands; `move` and `height` change the twin
 
 | Component | File | Port | Role |
 |---|---|---|---|
-| Local LLM | `llama-server` (llama.cpp) + Qwen3-4B-Instruct-2507 Q4_K_M | 8081 | picks the tool and its arguments; OpenAI-style `/v1/chat/completions` |
+| LLM | local `llama-server` (llama.cpp) + Qwen3-4B-Instruct-2507 Q4_K_M, or Ollama `qwen3.6:35b-a3b` on the DGX (`LLM_URL`, through an ssh tunnel today, the Netskope AI Gateway later: [NETSKOPE.md](NETSKOPE.md)) | 8081 / 11434 | picks the tool and its arguments; OpenAI-style `/v1/chat/completions` |
 | Agent + MCP client | `services/mcp/g1d_agent.py` | — | prompt loop, guardrails, human approval; CLI version |
 | Prompt page | `services/mcp/g1d_web.py` + `prompt.html` | 3002 | same agent in the browser: chat, plan card, STOP/E-STOP, live 3D workspace |
 | MCP server | `services/mcp/g1d_mcp.py` | stdio | the only part that talks to the loop; tools → `POST /api/command` |
@@ -161,8 +161,10 @@ Watch the decisions on the SIEM page (http://localhost:3000/#siem, principal `as
 python3 scripts/agent_eval.py --llm_url http://127.0.0.1:8081/v1 --out data/eval-qwen3-4b.json
 ```
 
-The eval has 27 English/Italian prompts (two of them follow an earlier turn, e.g. `arma il robot` after an E-stop DENY, and must call the tool again) and scores each model's first tool call without executing anything.
-Qwen3 4B scored 27/27 (about 14 s per prompt on a 4-core laptop CPU, `-c 4096 -t 4`).
+The eval has 28 English/Italian prompts (two of them follow an earlier turn, e.g. `arma il robot` after an E-stop DENY, and must call the tool again) and scores each model's first tool call without executing anything.
+Qwen3 4B scored 27/27 on the first 27 (about 14 s per prompt on a 4-core laptop CPU, `-c 4096 -t 4`); the 28th,
+`Alza il braccio destro` (raising the arm needs a negative shoulder pitch), was added later and has not been scored yet.
+For the DGX model: `--llm_url http://127.0.0.1:11434/v1 --model qwen3.6:35b-a3b`.
 
 ## Known limits
 
