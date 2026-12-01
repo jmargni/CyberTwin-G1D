@@ -22,7 +22,8 @@ if [ -z "${SCRIPTS:-}" ]; then                                # first sibling po
 fi
 [ -f "$TWIN/server.py" ] || { echo "twin server.py not under TWIN=$TWIN"; exit 1; }
 [ -n "${SCRIPTS:-}" ] && [ -f "$SCRIPTS/sim_g1_robot.py" ] || { echo "postino scripts not found; set SCRIPTS=..."; exit 1; }
-HEADLESS=""; [ -z "${DISPLAY:-}" ] && HEADLESS=" --headless"   # no X display -> web view only (:8080)
+# Web view only (:8080), no MuJoCo window: automatic without an X display, or force it with HEADLESS=1 (as on cyberrotate).
+if [ -z "${DISPLAY:-}" ] || [ "${HEADLESS:-0}" = 1 ]; then HEADLESS=" --headless"; else HEADLESS=""; fi
 BIND="${BIND:-127.0.0.1}"   # set BIND=0.0.0.0 to reach twin/SIEM/sim views from another PC (exposes them on the LAN)
 # Bake the absolute conda path into every window (a tmux window's fresh shell may not have conda on PATH).
 SRC="source $(conda info --base)/etc/profile.d/conda.sh"

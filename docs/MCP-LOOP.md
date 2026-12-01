@@ -125,6 +125,7 @@ and stop or E-stop the robot, but you cannot move the arms.
 ```
 PROMPT=0 bash scripts/demo_command.sh   # without the LLM and prompt page
 BIND=0.0.0.0 bash scripts/demo_command.sh   # reachable from the LAN (no login on these pages: lab network only)
+HEADLESS=1 bash scripts/demo_command.sh     # simulator in the browser only (:8080), no MuJoCo window, as on cyberrotate
 tmux attach -t g1d-demo                 # Ctrl-b w to pick a window, Ctrl-b d to detach
 tmux kill-session -t g1d-demo           # tear down (a llama-server started outside the session keeps running)
 ```
