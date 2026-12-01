@@ -24,12 +24,13 @@ On the demo machine, in the twin repo (cyberrotate: `~/unitreelab/DGS-CyberTwin-
 
 ```bash
 ssh -N -o ServerAliveInterval=30 -L 11434:127.0.0.1:11434 <dgx-user>@10.32.55.4     # own terminal (on cyberrotate: tmux dgx-tunnel)
-export LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b
+export LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b BIND=0.0.0.0
 tmux kill-session -t g1d-demo 2>/dev/null
 ```
 
-Add `BIND=0.0.0.0` to open the pages from other PCs, and `HEADLESS=1` on a laptop to get the simulator in the browser
-only.
+`BIND=0.0.0.0` opens the pages (:3000, :4000, :8080, :3002) to other PCs, e.g. to drive the demo on cyberrotate from
+your own PC; leave it out to keep them on this machine only. The internal ports (:8000, :5555, :11434) always stay
+on 127.0.0.1. On a laptop add `HEADLESS=1` to get the simulator in the browser only.
 
 ### Option A: replay
 
@@ -42,29 +43,36 @@ replay repeats by itself, with a pause of about 8 s at the end of each episode.
 
 ### Option B: WMA (fine-tuned model on the DGX)
 
-1. On the DGX, in the WMA repo, enter the serving container and start the server with the fine-tuned checkpoint
-   (set `ckpt` in `scripts/run_real_eval_server.sh`; the checkpoint is the fine-tuning session's latest):
+1. On the DGX, in the WMA repo, enter the serving container and start the server with the camera-task model,
+   `sim_ft20` step 4000 (the best on the 40-scene bench: 15/40 in the box):
 
    ```bash
-   ./dgx_container.sh                                         # runs with --network host
-   HOST=0.0.0.0 PORT=8010 bash scripts/run_real_eval_server.sh  # FastAPI on the DGX's address, port 8010
+   ./dgx_container.sh                                                           # runs with --network host
+   RUN=sim_ft20 HOST=0.0.0.0 PORT=8010 AMP=1 NO_VIDEO=1 ./serve_ckpt.sh 4000      # on the DGX's address, port 8010
    ```
 
-2. On the demo machine, point the adapter at it (no tunnel needed):
+   `serve_ckpt.sh` finds the checkpoint and copies in the `sim` normalisation ranges the model was trained with
+   (with the wrong ranges every arm move is 2-5x too large). Keep the default `STATS=sim` and never set `CLIP=0`
+   for this model. Wait for uvicorn's "Application startup complete".
+
+2. On the demo machine, with the exports above (`LLM_URL`, `LLM_NAME`, `BIND`), point the adapter at it (no tunnel
+   needed):
 
    ```bash
    curl -s -m 3 http://10.32.55.4:8010/docs | head -c 100     # anything back = reachable
+   tmux kill-session -t g1d-demo 2>/dev/null
+   BIND=0.0.0.0 LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b \
    MODEL_URL=http://10.32.55.4:8010 bash scripts/demo_model.sh
    ```
 
    With `MODEL_URL` there is no `replay` window: the adapter asks the WMA server directly. The script warns if nothing
    answers at `MODEL_URL`.
 
-   If the `curl` gets nothing (a firewall on the DGX), start the server without `HOST` (it listens on 127.0.0.1:8000)
-   and tunnel it to a local port other than 8000, which is the replay's or the command relay's:
+   If the `curl` gets nothing (a firewall on the DGX), start the server without `HOST` (it listens on
+   127.0.0.1:8010 of the DGX) and tunnel it to the same local port (not 8000: that's the replay's or the relay's):
 
    ```bash
-   ssh -N -o ServerAliveInterval=30 -L 8010:127.0.0.1:8000 <dgx-user>@10.32.55.4      # own terminal
+   ssh -N -o ServerAliveInterval=30 -L 8010:127.0.0.1:8010 <dgx-user>@10.32.55.4      # own terminal
    MODEL_URL=http://127.0.0.1:8010 bash scripts/demo_model.sh
    ```
 
@@ -75,6 +83,10 @@ Notes for WMA:
 - The model decides from the cameras, so run it where the simulator renders at full speed (a machine with a GPU).
   On cyberrotate the cameras stream at about 3.4 fps instead of 30 and the adapter runs at about 7 Hz instead of 15;
   this is being analysed in the fine-tuning work. Check with it before showing WMA there.
+- About 1 answer in 3 of `sim_ft20` 4000 goes over the PEP's 3 rad/s joint-speed limit: the SIEM shows DENY, the
+  adapter waits 1 s and asks again. Show it as the PEP at work, and tell the audience before it happens.
+- A model server takes about 30 GB of RAM on the DGX. Don't start it while a fine-tuning run is training there
+  (with Ollama as well it runs out of memory).
 - `demo_loop.sh` doesn't apply: to show the Operator loop afterwards, stop the session and run `demo_command.sh`.
 
 ### Pages
