@@ -163,8 +163,9 @@ python3 scripts/agent_eval.py --llm_url http://127.0.0.1:8081/v1 --out data/eval
 
 The eval has 28 English/Italian prompts (two of them follow an earlier turn, e.g. `arma il robot` after an E-stop DENY, and must call the tool again) and scores each model's first tool call without executing anything.
 Qwen3 4B scored 27/27 on the first 27 (about 14 s per prompt on a 4-core laptop CPU, `-c 4096 -t 4`); the 28th,
-`Alza il braccio destro` (raising the arm needs a negative shoulder pitch), was added later and has not been scored yet.
-For the DGX model: `--llm_url http://127.0.0.1:11434/v1 --model qwen3.6:35b-a3b`.
+`Alza il braccio destro` (raising the arm needs a negative shoulder pitch), was added later.
+The DGX model (`--llm_url http://127.0.0.1:11434/v1 --model qwen3.6:35b-a3b`) scores 28/28 at about 0.9 s per prompt
+(2026-12-01; it first picked `ready_pose` for the raise prompt, fixed by the hint in the `joint` description).
 
 ## Known limits
 

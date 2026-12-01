@@ -99,7 +99,9 @@ class G1DServer:
             'joint': 'Set one arm joint angle in rad (URDF limits apply). Use small steps. Directions (URDF): '
                      '*_shoulder_pitch_joint negative = arm forward and up (raise the arm: start pose about -0.4, -1.5 = arm '
                      'horizontal forward), positive = arm backward and down; left_shoulder_roll_joint positive and '
-                     'right_shoulder_roll_joint negative = arm out to the side; *_elbow_joint positive = bend the elbow more.',
+                     'right_shoulder_roll_joint negative = arm out to the side; *_elbow_joint positive = bend the elbow more. '
+                     '"Raise / lift the right arm" (IT: alza il braccio destro) = this tool, right_shoulder_pitch_joint about '
+                     '-1.5; not ready_pose, which only returns the arms to the start pose.',
             'gripper': 'Open or close both grippers.',
         }
         self.tools = {
