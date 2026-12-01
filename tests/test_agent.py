@@ -120,3 +120,24 @@ class AgentTests(unittest.TestCase):
         with self.assertRaises(ValueError): s.decide(True)  # nothing waiting
 
 if __name__ == '__main__': unittest.main()
+
+
+class GatewayTests(unittest.TestCase):
+    """The LLM behind the Netskope AI Gateway: its headers are sent, a refusal reaches the human readably."""
+    def test_gateway_headers_and_refusal(self):
+        import http.server, threading
+        seen = {}
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_POST(self):
+                seen.update(token=self.headers.get('x-ns-aig-apikey'), slug=self.headers.get('x-ns-aig-slug')); self.rfile.read(int(self.headers['Content-Length']))
+                body = b'{"error": "blocked by policy: prompt injection"}'
+                self.send_response(403); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        os.environ.update(NS_AIG_TOKEN='test-token', NS_AIG_SLUG='custdgx')
+        try:
+            chat = g1d_agent.llm_chat(f'http://127.0.0.1:{srv.server_port}/v1')
+            with self.assertRaisesRegex(RuntimeError, r'HTTP 403.*blocked by policy'): chat([{'role': 'user', 'content': 'x'}], [])
+            self.assertEqual((seen['token'], seen['slug']), ('test-token', 'custdgx'))
+        finally: del os.environ['NS_AIG_TOKEN'], os.environ['NS_AIG_SLUG']; srv.shutdown()

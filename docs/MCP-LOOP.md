@@ -75,8 +75,9 @@ simulator executes arm and gripper commands; `move` and `height` change the twin
 The LLM is never the safety function. The physical E-stop and the Defense console (:4000) remain the real
 ones. Resetting an E-stop or restoring a locked-out `assistant` is a Defense action, and the prompt cannot do it.
 
-Netskope is not part of the local setup (the LLM is local, so there is no cloud traffic to inspect). It can be
-added in front of a cloud LLM later.
+Netskope is not in the setup yet. The Netskope One AI Gateway is prepared to sit between the agent and the LLM: headers, CA,
+proxy settings and readable refusals are in place; what to ask the Netskope and DGX admins and how to launch is in
+[NETSKOPE.md](NETSKOPE.md).
 
 ## Demo commands
 

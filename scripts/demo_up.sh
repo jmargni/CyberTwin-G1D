@@ -43,6 +43,8 @@ LLM_MODEL="${LLM_MODEL:-$HOME/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf}"
 # Remote model instead (e.g. Ollama on the DGX through an ssh tunnel): no llama-server window.
 #   LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b bash scripts/demo_command.sh
 LLM_URL="${LLM_URL:-}"; LLM_NAME="${LLM_NAME:-local}"
+# Behind the Netskope AI Gateway (docs/NETSKOPE.md): NS_AIG_TOKEN, NS_AIG_SLUG, LLM_CA (...) go into the tmux session environment
+# (below), so the prompt window and demo_loop.sh respawns get them, and the key never sits on a command line.
 
 case "$MODE" in
   packing) MODEL_WIN=replay;  LOOP=model;   MODEL_CMD="python replay_policy_server.py --cover --loop";;
@@ -54,6 +56,9 @@ tmux has-session -t $SESSION 2>/dev/null && { echo "session '$SESSION' already u
 
 # 1. twin (stdlib only, base python) — writes events.jsonl that Wazuh tails
 tmux new-session  -d -s $SESSION -n twin   "$SRC && conda activate base && cd $TWIN && python server.py --host $BIND; read"
+for v in NS_AIG_TOKEN NS_AIG_SLUG LLM_API_KEY LLM_CA HTTPS_PROXY https_proxy NO_PROXY no_proxy; do
+  if [ -n "${!v:-}" ]; then tmux set-environment -t $SESSION "$v" "${!v}"; fi
+done
 # 2. simulator (MuJoCo + web view on :8080)
 tmux new-window      -t $SESSION -n sim    "$ACT && python sim_g1_robot.py --robot g1d --auto_reset --web_port 8080 --web_host $BIND$HEADLESS --twin_url http://127.0.0.1:3000; read"
 # 3. port-8000 "model": replay server (packing) or twin_policy_server (console commands), no GPU

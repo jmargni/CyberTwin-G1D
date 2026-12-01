@@ -19,7 +19,7 @@ Guardrails in this client (the PEP stays the final check):
 - tool results from earlier prompts are replaced by a STALE note before each new prompt: the console or Defense
   can change the robot in between, so the LLM must call the tool again instead of repeating an old DENY or state.
 """
-import argparse, json, re, subprocess, sys, time, urllib.request
+import argparse, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -91,15 +91,30 @@ def openai_tools(mcp_tools):
 
 
 def llm_chat(url, model='local', timeout=180):
-    """chat(messages, tools) -> assistant message, against an OpenAI-style server (llama-server, Ollama, ...)."""
+    """chat(messages, tools) -> assistant message, against an OpenAI-style server (llama-server, Ollama, ...).
+
+    Behind the Netskope One AI Gateway (docs/NETSKOPE.md), from the environment (values never logged):
+    NS_AIG_TOKEN  -> x-ns-aig-apikey (the gateway token);  NS_AIG_SLUG  -> x-ns-aig-slug (the provider, e.g. custdgx);
+    LLM_API_KEY   -> Authorization: Bearer (provider credentials, only if the gateway has no virtual key);
+    LLM_CA        PEM file to trust for HTTPS (the gateway's own self-signed cert, or the CA that signed it);
+    HTTPS_PROXY / NO_PROXY  honoured by urllib (keep 127.0.0.1,localhost in NO_PROXY: the twin is plain local HTTP).
+    A refusal from the gateway (HTTP 4xx/5xx) becomes a RuntimeError carrying its message, shown to the human."""
+    env = os.environ.get
+    headers = {'Content-Type': 'application/json'}
+    if env('NS_AIG_TOKEN'): headers['x-ns-aig-apikey'] = env('NS_AIG_TOKEN')
+    if env('NS_AIG_SLUG'): headers['x-ns-aig-slug'] = env('NS_AIG_SLUG')
+    if env('LLM_API_KEY'): headers['Authorization'] = 'Bearer ' + env('LLM_API_KEY')
+    ctx = ssl.create_default_context(cafile=os.environ['LLM_CA']) if os.environ.get('LLM_CA') else None
     def chat(messages, tools):
         body = {'model': model, 'messages': messages, 'tools': tools, 'tool_choice': 'auto', 'temperature': 0,
                 'max_tokens': MAX_TOKENS,  # a looping model must not hold the robot's prompt for minutes
                 'chat_template_kwargs': {'enable_thinking': False},  # Qwen3 hybrids: answer, don't think aloud (llama-server)
                 'reasoning_effort': 'none'}  # same for Ollama, which ignores the above: thinking ate the whole max_tokens
-        req = urllib.request.Request(url.rstrip('/') + '/chat/completions', json.dumps(body).encode(),
-                                     {'Content-Type': 'application/json'})
-        with urllib.request.urlopen(req, timeout=timeout) as r: msg = json.load(r)['choices'][0]['message']
+        req = urllib.request.Request(url.rstrip('/') + '/chat/completions', json.dumps(body).encode(), headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r: msg = json.load(r)['choices'][0]['message']
+        except urllib.error.HTTPError as e:  # e.g. a guardrail block: say who refused and why, not just "403"
+            raise RuntimeError(f'LLM endpoint refused the request (HTTP {e.code}): {e.read(500).decode(errors="replace").strip()}') from None
         msg['content'] = re.sub(r'<think>.*?</think>', '', msg.get('content') or '', flags=re.S).strip()
         return msg
     return chat
@@ -173,7 +188,10 @@ def main():
     try:
         for prompt in ([a.once] if a.once else iter(lambda: input('\nprompt> '), None)):
             if not prompt.strip(): continue
-            t = time.monotonic(); print(agent.run(prompt), f'  ({time.monotonic() - t:.1f} s)')
+            t = time.monotonic()
+            try: reply = agent.run(prompt)
+            except (RuntimeError, OSError) as e: reply = f'Error: {e}'  # LLM down or refused: keep the prompt loop
+            print(reply, f'  ({time.monotonic() - t:.1f} s)')
     except (EOFError, KeyboardInterrupt): pass
     finally: mcp.close()
 
