@@ -52,6 +52,14 @@ case "$MODE" in
   command) MODEL_WIN=console; LOOP=command; MODEL_CMD="python twin_policy_server.py --twin_url http://127.0.0.1:3000";;
   *) echo "usage: $0 [packing|command]"; exit 1;;
 esac
+# Real AI model instead of the replay (packing mode): MODEL_URL = the WMA server (real_eval_server.py on the DGX),
+# usually through an ssh tunnel, e.g. MODEL_URL=http://127.0.0.1:8010. No :8000 window then; the adapter asks MODEL_URL.
+MODEL_URL="${MODEL_URL:-}"; SERVER_ARG=""
+if [ -n "$MODEL_URL" ]; then
+  [ "$MODE" = packing ] || { echo "MODEL_URL is for the model loop (demo_model.sh) only"; exit 1; }
+  MODEL_WIN=""; SERVER_ARG=" --server_url $MODEL_URL"
+  curl -s -m 3 -o /dev/null "$MODEL_URL" || echo "warning: nothing answers at MODEL_URL=$MODEL_URL (tunnel up? server started?)"
+fi
 
 tmux has-session -t $SESSION 2>/dev/null && { echo "session '$SESSION' already up — attach: tmux attach -t $SESSION"; exit 0; }
 
@@ -63,9 +71,9 @@ done
 # 2. simulator (MuJoCo + web view on :8080)
 tmux new-window      -t $SESSION -n sim    "$ACT && python sim_g1_robot.py --robot g1d --auto_reset --web_port 8080 --web_host $BIND$HEADLESS --twin_url http://127.0.0.1:3000; read"
 # 3. port-8000 "model": replay server (packing) or twin_policy_server (console commands), no GPU
-tmux new-window      -t $SESSION -n $MODEL_WIN "$ACT && $MODEL_CMD; read"
+[ -n "$MODEL_WIN" ] && tmux new-window -t $SESSION -n $MODEL_WIN "$ACT && $MODEL_CMD; read"
 # 4. client — model driving the robot through the PEP (give the others a head start)
-tmux new-window      -t $SESSION -n client "$ACT && sleep 6 && UNITREE_IMAGE_SERVER=127.0.0.1 python robot_client.py --control_freq 15 --pep_url http://127.0.0.1:3000; read"
+tmux new-window      -t $SESSION -n client "$ACT && sleep 6 && UNITREE_IMAGE_SERVER=127.0.0.1 python robot_client.py --control_freq 15$SERVER_ARG --pep_url http://127.0.0.1:3000; read"
 
 # 5-6. prompt control: llama-server (skipped if one already answers on :8081) and the prompt page
 if [ "$PROMPT" = 1 ]; then
@@ -78,7 +86,7 @@ if [ "$PROMPT" = 1 ]; then
 fi
 
 cat <<EOF
-stack up in tmux session '$SESSION' (mode: $MODE). Windows: twin, sim, $MODEL_WIN, client$( [ "$PROMPT" = 1 ] && echo ', [llm], prompt')
+stack up in tmux session '$SESSION' (mode: $MODE$( [ -n "$MODEL_URL" ] && echo ", model at $MODEL_URL" )). Windows: twin, sim, ${MODEL_WIN:+$MODEL_WIN, }client$( [ "$PROMPT" = 1 ] && echo ', [llm], prompt')
   switch windows:  Ctrl-b <n>   (0=twin 1=sim 2=$MODEL_WIN 3=client, then llm/prompt)  or Ctrl-b w
   detach:          Ctrl-b d
   tear down:       tmux kill-session -t $SESSION

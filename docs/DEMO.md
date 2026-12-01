@@ -1,5 +1,9 @@
 # Demo commands: Autonomous and Operator loops
 
+Step-by-step demo plans, with the intention of each step: [DEMO-AUTONOMOUS.md](DEMO-AUTONOMOUS.md) (the AI model drives:
+replay or WMA) and [DEMO-OPERATOR.md](DEMO-OPERATOR.md) (a human commands, with a section on how the LLM reads intent).
+This page is the short version.
+
 Both loops share the twin + PEP, the simulator and the adapter. Only the process on :8000 differs, so only one
 loop runs at a time (tmux session `g1d-demo`). Details: [MCP-LOOP.md](MCP-LOOP.md), slides:
 [DGS-G1D-prompt-loop-v2.pptx](DGS-G1D-prompt-loop-v2.pptx).

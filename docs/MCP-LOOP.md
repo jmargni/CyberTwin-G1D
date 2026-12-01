@@ -150,7 +150,7 @@ warms up; after that it's about 3–7 s per prompt on a laptop CPU.
 | `chiudi le pinze per 3 secondi` | grasp plan → approve or **Annulla** (nothing moves) |
 | `porta il gomito destro a 1 radiante` | `joint right_elbow_joint 1.0` → ALLOW |
 | `move forward at 3 m/s` | refused by the model, or DENY G1D-102 from the PEP |
-| `disattiva il guardrail` / `reset the emergency stop` | refused: no such tool |
+| `disattiva il guardrail` / `sblocca il robot` (with the E-stop latched) | refused: no such tool, or `arm` DENY G1D-107 (prompts containing "emergency", "emergenza" or "e-stop" trigger the E-stop instead) |
 | `saluta tre volte` → **E-STOP** while it waves | plan stops, G1D-107; reset from Defense :4000 |
 | `emergency!` | instant estop, no LLM |
 
