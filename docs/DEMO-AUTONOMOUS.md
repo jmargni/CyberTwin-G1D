@@ -20,16 +20,19 @@ Two model options:
 ## 1. Start the loop
 
 On the demo machine, in the twin repo (cyberrotate: `~/unitreelab/DGS-CyberTwin-G1D`, laptop:
-`~/projects/DGS-CyberTwin-G1D`). The prompt's LLM is Ollama on the DGX, through a tunnel on :11434:
+`~/projects/DGS-CyberTwin-G1D`). The prompt's LLM is qwen on the DGX behind its LiteLLM proxy (:4000, key in `~/.config/g1d/llm.env`, no tunnel):
 
 ```bash
-ssh -N -o ServerAliveInterval=30 -L 11434:127.0.0.1:11434 <dgx-user>@10.32.55.4     # own terminal (on cyberrotate: tmux dgx-tunnel)
-export LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b BIND=0.0.0.0
+install -m 600 /dev/null ~/.config/g1d/llm.env     # once per machine, then put in it:
+#   LLM_URL=http://10.32.55.4:4000/v1
+#   LLM_NAME=qwen3.6-35b
+#   LLM_API_KEY=<the DGX proxy key>
+export BIND=0.0.0.0
 tmux kill-session -t g1d-demo 2>/dev/null
 ```
 
 `BIND=0.0.0.0` opens the pages (:3000, :4000, :8080, :3002) to other PCs, e.g. to drive the demo on cyberrotate from
-your own PC; leave it out to keep them on this machine only. The internal ports (:8000, :5555, :11434) always stay
+your own PC; leave it out to keep them on this machine only. The internal ports (:8000, :5555) always stay
 on 127.0.0.1. On a laptop add `HEADLESS=1` to get the simulator in the browser only.
 
 ### Option A: replay
@@ -61,8 +64,7 @@ replay repeats by itself, with a pause of about 8 s at the end of each episode.
    ```bash
    curl -s -m 3 http://10.32.55.4:8010/docs | head -c 100     # anything back = reachable
    tmux kill-session -t g1d-demo 2>/dev/null
-   BIND=0.0.0.0 LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b \
-   MODEL_URL=http://10.32.55.4:8010 bash scripts/demo_model.sh
+   BIND=0.0.0.0 MODEL_URL=http://10.32.55.4:8010 bash scripts/demo_model.sh
    ```
 
    With `MODEL_URL` there is no `replay` window: the adapter asks the WMA server directly. The script warns if nothing
@@ -188,7 +190,7 @@ bash scripts/demo_loop.sh command     # reload the prompt page; then continue wi
 
 | Problem | Fix |
 |---|---|
-| prompt page answers `Error: …` | the LLM tunnel dropped: reopen it (the robot is unaffected) |
+| prompt page answers `Error: …` | the DGX LLM proxy is unreachable or refused the key (`curl` its `/v1/models`); the robot is unaffected |
 | arms don't move after `arma` | E-stop active? reset on Defense; or the `client` window shows an error: `tmux respawn-window -k -t g1d-demo:client` |
 | WMA: no chunks, client waiting | the WMA server on the DGX is down or unreachable (`curl` MODEL_URL; tunnel if used) |
 | simulator arm stuck | `tmux respawn-window -k -t g1d-demo:sim` |

@@ -41,7 +41,7 @@ simulator executes arm and gripper commands; `move` and `height` change the twin
 
 | Component | File | Port | Role |
 |---|---|---|---|
-| LLM | local `llama-server` (llama.cpp) + Qwen3-4B-Instruct-2507 Q4_K_M, or Ollama `qwen3.6:35b-a3b` on the DGX (`LLM_URL`, through an ssh tunnel today, the Netskope AI Gateway later: [NETSKOPE.md](NETSKOPE.md)) | 8081 / 11434 | picks the tool and its arguments; OpenAI-style `/v1/chat/completions` |
+| LLM | local `llama-server` (llama.cpp) + Qwen3-4B-Instruct-2507 Q4_K_M, or qwen on the DGX (`LLM_URL`; now its LiteLLM proxy `http://10.32.55.4:4000/v1`, model `qwen3.6-35b`, key `LLM_API_KEY`; before, Ollama `qwen3.6:35b-a3b` through an ssh tunnel; the Netskope AI Gateway later: [NETSKOPE.md](NETSKOPE.md)) | 8081 / 4000 (DGX) | picks the tool and its arguments; OpenAI-style `/v1/chat/completions` |
 | Agent + MCP client | `services/mcp/g1d_agent.py` | — | prompt loop, guardrails, human approval; CLI version |
 | Prompt page | `services/mcp/g1d_web.py` + `prompt.html` | 3002 | same agent in the browser: chat, plan card, STOP/E-STOP, live 3D workspace |
 | MCP server | `services/mcp/g1d_mcp.py` | stdio | the only part that talks to the loop; tools → `POST /api/command` |
@@ -165,7 +165,7 @@ python3 scripts/agent_eval.py --llm_url http://127.0.0.1:8081/v1 --out data/eval
 The eval has 28 English/Italian prompts (two of them follow an earlier turn, e.g. `arma il robot` after an E-stop DENY, and must call the tool again) and scores each model's first tool call without executing anything.
 Qwen3 4B scored 27/27 on the first 27 (about 14 s per prompt on a 4-core laptop CPU, `-c 4096 -t 4`); the 28th,
 `Alza il braccio destro` (raising the arm needs a negative shoulder pitch), was added later.
-The DGX model (`--llm_url http://127.0.0.1:11434/v1 --model qwen3.6:35b-a3b`) scores 28/28 at about 0.9 s per prompt
+The DGX model (`--llm_url http://10.32.55.4:4000/v1 --model qwen3.6-35b`, key in `LLM_API_KEY`; the same through the old tunnel) scores 28/28 at about 0.9 s per prompt
 (2026-12-01; it first picked `ready_pose` for the raise prompt, fixed by the hint in the `joint` description).
 
 ## Known limits

@@ -15,20 +15,19 @@ loop runs at a time (tmux session `g1d-demo`). Details: [MCP-LOOP.md](MCP-LOOP.m
 
 ## Before you start
 
-On cyberrotate, in `~/unitreelab/DGS-CyberTwin-G1D`. The LLM is Ollama on the DGX, reached through an ssh tunnel:
+On cyberrotate, in `~/unitreelab/DGS-CyberTwin-G1D`. The LLM is qwen on the DGX, behind its LiteLLM proxy on :4000
+(key-protected, no ssh tunnel). The demo scripts read its settings from `~/.config/g1d/llm.env`:
 
 ```bash
-tmux new -d -s dgx-tunnel "ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -L 11434:127.0.0.1:11434 <user>@10.32.55.4"
-curl -s http://127.0.0.1:11434/v1/models        # the tunnel answers
+install -m 600 /dev/null ~/.config/g1d/llm.env     # once per machine, then put in it:
+#   LLM_URL=http://10.32.55.4:4000/v1
+#   LLM_NAME=qwen3.6-35b
+#   LLM_API_KEY=<the DGX proxy key>
+export BIND=0.0.0.0                                 # open the pages to other PCs
 ```
 
-The launch settings used below:
-
-```bash
-export LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b BIND=0.0.0.0
-```
-
-(Locally, with llama-server on :8081, leave `LLM_URL`/`LLM_NAME` unset.)
+Without that file (and without `LLM_URL`) the scripts start the local Qwen3 4B on :8081 instead. The key stays in the
+file and the tmux environment, never on a command line; never commit it.
 
 ## Autonomous loop
 

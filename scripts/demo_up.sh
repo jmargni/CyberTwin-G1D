@@ -41,8 +41,12 @@ ACT="$SRC && conda activate $DEPLOY_ENV && cd $SCRIPTS"
 PROMPT="${PROMPT:-1}"
 LLAMA="${LLAMA:-$HOME/llama.cpp/build/bin/llama-server}"
 LLM_MODEL="${LLM_MODEL:-$HOME/models/Qwen3-4B-Instruct-2507-Q4_K_M.gguf}"
-# Remote model instead (e.g. Ollama on the DGX through an ssh tunnel): no llama-server window.
-#   LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b bash scripts/demo_command.sh
+# Remote model instead (qwen on the DGX through its LiteLLM proxy, or the Netskope gateway): no llama-server window.
+# Settings come from LLM_ENV (default ~/.config/g1d/llm.env: LLM_URL, LLM_NAME, LLM_API_KEY, mode 600, never in git),
+# unless LLM_URL is already set in the environment, e.g.
+#   LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b bash scripts/demo_command.sh     (Ollama via ssh tunnel)
+LLM_ENV="${LLM_ENV:-$HOME/.config/g1d/llm.env}"
+if [ -z "${LLM_URL:-}" ] && [ -f "$LLM_ENV" ]; then set -a; . "$LLM_ENV"; set +a; echo "LLM settings from $LLM_ENV"; fi
 LLM_URL="${LLM_URL:-}"; LLM_NAME="${LLM_NAME:-local}"
 # Behind the Netskope AI Gateway (docs/NETSKOPE.md): NS_AIG_TOKEN, NS_AIG_SLUG, LLM_CA (...) go into the tmux session environment
 # (below), so the prompt window and demo_loop.sh respawns get them, and the key never sits on a command line.

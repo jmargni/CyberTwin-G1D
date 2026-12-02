@@ -16,11 +16,14 @@ human ─► prompt page :3002 ─► LLM ─► MCP ─┤
 ## 1. Start the loop
 
 On the demo machine, in the twin repo (cyberrotate: `~/unitreelab/DGS-CyberTwin-G1D`, laptop:
-`~/projects/DGS-CyberTwin-G1D`). The LLM is Ollama on the DGX, through a tunnel on :11434:
+`~/projects/DGS-CyberTwin-G1D`). The LLM is qwen on the DGX behind its LiteLLM proxy (:4000, key in `~/.config/g1d/llm.env`, no tunnel):
 
 ```bash
-ssh -N -o ServerAliveInterval=30 -L 11434:127.0.0.1:11434 <dgx-user>@10.32.55.4     # own terminal (on cyberrotate: tmux dgx-tunnel)
-export LLM_URL=http://127.0.0.1:11434/v1 LLM_NAME=qwen3.6:35b-a3b
+install -m 600 /dev/null ~/.config/g1d/llm.env     # once per machine, then put in it:
+#   LLM_URL=http://10.32.55.4:4000/v1
+#   LLM_NAME=qwen3.6-35b
+#   LLM_API_KEY=<the DGX proxy key>
+export BIND=0.0.0.0
 tmux kill-session -t g1d-demo 2>/dev/null
 bash scripts/demo_command.sh
 ```
@@ -152,7 +155,7 @@ as skills in `skills.json` (point, cheer, raise hand) would make them reliable.
 
 | Problem | Fix |
 |---|---|
-| prompt page answers `Error: …` | the LLM tunnel dropped: reopen it (the robot is unaffected) |
+| prompt page answers `Error: …` | the DGX LLM proxy is unreachable or refused the key (`curl` its `/v1/models`); the robot is unaffected |
 | the arms ignore commands | not armed yet, or `console commands now reach the robot` not shown yet; E-stop active? reset on Defense |
 | a wave misses moves | cyberrotate too slow: commands closer than ~3 s apart can be skipped |
 | simulator arm stuck (hand under the table) | `tmux respawn-window -k -t g1d-demo:sim`; avoid free arm moves followed by `home` (the PEP has no table check yet) |

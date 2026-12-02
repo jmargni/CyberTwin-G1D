@@ -95,7 +95,7 @@ def llm_chat(url, model='local', timeout=180):
 
     Behind the Netskope One AI Gateway (docs/NETSKOPE.md), from the environment (values never logged):
     NS_AIG_TOKEN  -> x-ns-aig-apikey (the gateway token);  NS_AIG_SLUG  -> x-ns-aig-slug (the provider, e.g. custdgx);
-    LLM_API_KEY   -> Authorization: Bearer (provider credentials, only if the gateway has no virtual key);
+    LLM_API_KEY   -> Authorization: Bearer (the DGX LiteLLM proxy's key, or provider credentials);
     LLM_CA        PEM file to trust for HTTPS (the gateway's own self-signed cert, or the CA that signed it);
     HTTPS_PROXY / NO_PROXY  honoured by urllib (keep 127.0.0.1,localhost in NO_PROXY: the twin is plain local HTTP).
     A refusal from the gateway (HTTP 4xx/5xx) becomes a RuntimeError carrying its message, shown to the human."""
