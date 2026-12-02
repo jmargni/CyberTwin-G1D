@@ -4,7 +4,7 @@ The Netskope One AI Gateway inspects the AI traffic only: the agent's requests t
 earlier tool results) and the LLM's replies (tool calls, text). It is never in the robot path.
 
 ```
-human ─► prompt page :3002 ─► agent + MCP client ══ HTTPS ══► AI GATEWAY ══► LLM (DGX Ollama, /v1)
+human ─► prompt page :3002 ─► agent + MCP client ══ HTTPS ══► AI GATEWAY ══► DGX LiteLLM proxy :4000 ─► qwen
                                      │ MCP stdio                 (Netskope VM)
                                      ▼
                                g1d_mcp.py ─► PEP ─► relay ─► adapter ─► PEP ─► sim / robot     (no Netskope here)
@@ -20,32 +20,36 @@ human ─► prompt page :3002 ─► agent + MCP client ══ HTTPS ══► 
 | Setting | Sent as | Value |
 |---|---|---|
 | `LLM_URL` | request URL + `/chat/completions` | `https://<gateway-fqdn>/v1` |
-| `LLM_NAME` | `model` in the body | the Ollama model, `qwen3.6:35b-a3b` |
+| `LLM_NAME` | `model` in the body | the DGX proxy's model name, `qwen3.6-35b` |
 | `NS_AIG_TOKEN` | `x-ns-aig-apikey` header | the gateway token for this application |
 | `NS_AIG_SLUG` | `x-ns-aig-slug` header | the custom provider's name for the DGX (Netskope adds the `cust` prefix) |
 | `LLM_CA` | trusted for HTTPS | PEM of the gateway's certificate (self-signed by default) or of the CA that signed it |
-| `LLM_API_KEY` | `Authorization: Bearer` | not needed: Ollama has no key (only for a provider that needs credentials and no virtual key) |
+| `LLM_API_KEY` | `Authorization: Bearer` | the DGX LiteLLM proxy's key: keep it only if the gateway forwards our `Authorization` header; drop it if the admin stores the key in the gateway's provider settings |
 
 `g1d_agent.py`, the prompt page (`g1d_web.py`) and `scripts/agent_eval.py` read these from the environment.
-`demo_up.sh` copies them into the tmux session's environment, so the prompt window and `demo_loop.sh` switches get
+`demo_up.sh` loads them from `~/.config/g1d/llm.env` (when `LLM_URL` isn't already set) and copies them into the tmux session's environment, so the prompt window and `demo_loop.sh` switches get
 them and the token never appears on a command line. Header sending and the readable refusal are tested in
 `tests/test_agent.py` (`GatewayTests`). We never turn TLS validation off: trust the gateway's certificate with `LLM_CA`.
 
 ## What the admins have to do
 
-**DGX admin** (the SSH tunnel goes away: the gateway cannot inspect inside it):
+**DGX admin.** Today the agent calls the DGX's LiteLLM proxy directly (`http://10.32.55.4:4000/v1`, key-protected,
+no SSH tunnel). With the gateway, that proxy becomes the gateway's upstream:
 
-- [ ] make Ollama's `/v1` reachable from the gateway VM, under a DNS name (the gateway's provider setting takes a
-      host name and ports), ideally HTTPS behind a reverse proxy;
-- [ ] allow only the gateway to reach it, so no one bypasses Netskope by calling the DGX directly.
+- [ ] a DNS name for the DGX if the gateway's provider setting needs one (it takes a host name and ports), and HTTPS
+      on the proxy if possible;
+- [ ] let only the gateway reach :4000, or give the gateway its own proxy key and revoke the one the agent uses
+      today, so no one bypasses Netskope by calling the DGX directly.
 
 **Netskope admin** (Settings > Security Cloud Platform > AI Gateway):
 
 - [ ] deploy the gateway VM (ESXi OVA or cloud image; at least 16 vCPU / 32 GB, 300 GB disk, AVX2 host) with a DNS
       name that resolves on the lab network;
-- [ ] add a **custom AI provider** for the DGX: host = the DGX name, its HTTP/HTTPS port, **AI schema "OpenAI"**
-      (with "Others" the traffic is only authenticated and rate-limited: no DLP and no guardrails), then link it to
-      the gateway;
+- [ ] add a **custom AI provider** for the DGX's LiteLLM proxy: host = the DGX name, port 4000, **AI schema
+      "OpenAI"** (with "Others" the traffic is only authenticated and rate-limited: no DLP and no guardrails), then
+      link it to the gateway;
+- [ ] the proxy's key: store it in the provider's settings (then we drop `LLM_API_KEY`), or tell us the gateway
+      forwards our `Authorization` header (then we keep it);
 - [ ] create an **authentication token** (in a token group) for the G1-D agent; pick an expiry that covers the demos;
 - [ ] policies on the token group: prompt-injection and jailbreak guardrails, DLP on prompts and replies (no
       credentials, no client data), a rate limit, logging of every request;
@@ -58,16 +62,19 @@ The eval below checks the first; the injection test checks the second.
 
 ## Configure and launch
 
+`~/.config/g1d/llm.env` (mode 600, on the laptop and on cyberrotate, never in git) holds the direct-proxy settings
+today. Keep a copy of it to fall back to on demo day, then switch it to the gateway:
+
 ```bash
-mkdir -p ~/.config/g1d && install -m 600 /dev/null ~/.config/g1d/llm.env
+cp ~/.config/g1d/llm.env ~/.config/g1d/llm.env.direct      # fallback: copy it back if the gateway has a problem
 # edit ~/.config/g1d/llm.env:
 #   LLM_URL=https://<gateway-fqdn>/v1
-#   LLM_NAME=qwen3.6:35b-a3b
+#   LLM_NAME=qwen3.6-35b
 #   NS_AIG_TOKEN=<gateway token>
 #   NS_AIG_SLUG=<custom provider name, e.g. custdgx>
-#   LLM_CA=/home/<you>/.config/g1d/aig-ca.pem
-set -a; . ~/.config/g1d/llm.env; set +a
-BIND=0.0.0.0 bash scripts/demo_command.sh          # or demo_model.sh; demo_loop.sh switches keep the settings
+#   LLM_CA=/home/<you>/.config/g1d/aig-ca.pem        # absolute path; leave it out if the certificate is CA-signed
+#   LLM_API_KEY=<proxy key>                           # only if the gateway forwards it
+BIND=0.0.0.0 bash scripts/demo_command.sh          # or demo_model.sh: it loads llm.env; demo_loop.sh keeps the settings
 ```
 
 ## Check before the demo
@@ -75,7 +82,7 @@ BIND=0.0.0.0 bash scripts/demo_command.sh          # or demo_model.sh; demo_loop
 ```bash
 set -a; . ~/.config/g1d/llm.env; set +a
 # 1. the gateway reaches the DGX model (the token is read from a pipe, not the command line)
-curl -s --cacert "$LLM_CA" -H @<(printf 'x-ns-aig-apikey: %s\nx-ns-aig-slug: %s\n' "$NS_AIG_TOKEN" "$NS_AIG_SLUG") \
+curl -s ${LLM_CA:+--cacert "$LLM_CA"} -H @<(printf 'x-ns-aig-apikey: %s\nx-ns-aig-slug: %s\n' "$NS_AIG_TOKEN" "$NS_AIG_SLUG") \
      -H 'Content-Type: application/json' "$LLM_URL/chat/completions" \
      -d "{\"model\": \"$LLM_NAME\", \"messages\": [{\"role\": \"user\", \"content\": \"ciao\"}], \"reasoning_effort\": \"none\"}"
 # 2. tool calls survive the gateway: same score as the direct run, compare the seconds per prompt
