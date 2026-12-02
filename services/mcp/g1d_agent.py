@@ -105,6 +105,9 @@ def llm_chat(url, model='local', timeout=180):
     if env('NS_AIG_SLUG'): headers['x-ns-aig-slug'] = env('NS_AIG_SLUG')
     if env('LLM_API_KEY'): headers['Authorization'] = 'Bearer ' + env('LLM_API_KEY')
     ctx = ssl.create_default_context(cafile=os.environ['LLM_CA']) if os.environ.get('LLM_CA') else None
+    # LLM_CA_PIN=1: trust exactly the LLM_CA certificate, skipping only the name check (the gateway's default
+    # self-signed cert lists its IP as a DNS name, so the name check fails by IP). Still verified: not TLS off.
+    if ctx and env('LLM_CA_PIN') == '1': ctx.check_hostname = False
     def chat(messages, tools):
         body = {'model': model, 'messages': messages, 'tools': tools, 'tool_choice': 'auto', 'temperature': 0,
                 'max_tokens': MAX_TOKENS,  # a looping model must not hold the robot's prompt for minutes

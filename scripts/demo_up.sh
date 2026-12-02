@@ -69,7 +69,7 @@ tmux has-session -t $SESSION 2>/dev/null && { echo "session '$SESSION' already u
 
 # 1. twin (stdlib only, base python) — writes events.jsonl that Wazuh tails
 tmux new-session  -d -s $SESSION -n twin   "$SRC && conda activate base && cd $TWIN && python server.py --host $BIND; read"
-for v in NS_AIG_TOKEN NS_AIG_SLUG LLM_API_KEY LLM_CA HTTPS_PROXY https_proxy NO_PROXY no_proxy; do
+for v in NS_AIG_TOKEN NS_AIG_SLUG LLM_API_KEY LLM_CA LLM_CA_PIN HTTPS_PROXY https_proxy NO_PROXY no_proxy; do
   if [ -n "${!v:-}" ]; then tmux set-environment -t $SESSION "$v" "${!v}"; fi
 done
 # 2. simulator (MuJoCo + web view on :8080)

@@ -15,21 +15,42 @@ human ─► prompt page :3002 ─► agent + MCP client ══ HTTPS ══► 
 - **It fails closed.** If the gateway blocks a request, the agent shows `Error: LLM endpoint refused the request (HTTP
   4xx): <the gateway's message>` and nothing moves. The PEP stays the safety function either way.
 
-## Our side: already in place
+## Working setup (tested 2026-12-02)
+
+The gateway is the VM at `10.32.55.6`. The agent reaches qwen through it: the 28-prompt eval scores 28/28 at 1.6 s
+per prompt (0.9 s direct), so tool calls pass unchanged.
+
+- **One URL, provider in a header.** `https://10.32.55.6/v1/chat/completions` with `x-ns-aig-slug: cust-dgx`, the
+  custom provider for the DGX LiteLLM proxy (`10.32.55.4:4000`). The equivalent path form is
+  `https://10.32.55.6/v1/cust-dgx/v1`.
+- **Not `/v1/openai/v1`.** That is the built-in `openai` provider: it forwards to api.openai.com (replies carry
+  `www-authenticate: Bearer realm="OpenAI API"` and cookies for `Domain=api.openai.com`), and any key you send goes
+  there. Check a new route with a fake `Authorization` first: LiteLLM answers "Invalid proxy server token"
+  (`server: uvicorn`, `x-litellm-*` headers), OpenAI answers "Incorrect API key … platform.openai.com".
+- **The LiteLLM key is still needed.** The gateway forwards our `Authorization: Bearer` to the DGX proxy.
+- **Self-signed certificate.** It names `10.32.55.6` as a DNS name, not an IP, so the name check fails when connecting
+  by IP. `LLM_CA_PIN=1` trusts exactly that certificate (`LLM_CA`) and skips only the name check; the certificate is
+  still verified. Fingerprint (SHA-256) `D4:65:A8:9F:35:66:EB:E1:7E:E0:B7:2F:16:E3:E7:3F:C8:4A:20:A8:13:23:3A:B1:30:7A:89:FA:05:8E:E1:34`,
+  to confirm with the Netskope admin. Drop `LLM_CA_PIN` once the gateway has a certificate with `IP:10.32.55.6`.
+- **No route discovery.** The gateway has no client call that lists providers (`/v1/<x>` with an unknown `x` gives
+  "providerID not found"); the names are in the admin console, Gateway Setup, AI Provider column.
+
+## Our side
 
 | Setting | Sent as | Value |
 |---|---|---|
-| `LLM_URL` | request URL + `/chat/completions` | `https://<gateway-fqdn>/v1` |
+| `LLM_URL` | request URL + `/chat/completions` | `https://10.32.55.6/v1` |
 | `LLM_NAME` | `model` in the body | the DGX proxy's model name, `qwen3.6-35b` |
 | `NS_AIG_TOKEN` | `x-ns-aig-apikey` header | the gateway token for this application |
-| `NS_AIG_SLUG` | `x-ns-aig-slug` header | the custom provider's name for the DGX (Netskope adds the `cust` prefix) |
-| `LLM_CA` | trusted for HTTPS | PEM of the gateway's certificate (self-signed by default) or of the CA that signed it |
-| `LLM_API_KEY` | `Authorization: Bearer` | the DGX LiteLLM proxy's key: keep it only if the gateway forwards our `Authorization` header; drop it if the admin stores the key in the gateway's provider settings |
+| `NS_AIG_SLUG` | `x-ns-aig-slug` header | `cust-dgx` (custom providers always start with `cust`) |
+| `LLM_CA` | trusted for HTTPS | PEM of the gateway's certificate: `~/.config/g1d/aig-ca.pem` |
+| `LLM_CA_PIN` | TLS name check | `1`: trust exactly `LLM_CA`, skip only the host-name check (see above) |
+| `LLM_API_KEY` | `Authorization: Bearer` | the DGX LiteLLM proxy's key (the gateway forwards it) |
 
 `g1d_agent.py`, the prompt page (`g1d_web.py`) and `scripts/agent_eval.py` read these from the environment.
 `demo_up.sh` loads them from `~/.config/g1d/llm.env` (when `LLM_URL` isn't already set) and copies them into the tmux session's environment, so the prompt window and `demo_loop.sh` switches get
 them and the token never appears on a command line. Header sending and the readable refusal are tested in
-`tests/test_agent.py` (`GatewayTests`). We never turn TLS validation off: trust the gateway's certificate with `LLM_CA`.
+`tests/test_agent.py` (`GatewayTests`). We never turn TLS validation off: trust the gateway's certificate with `LLM_CA` (pinned with `LLM_CA_PIN=1`).
 
 ## What the admins have to do
 
@@ -68,12 +89,13 @@ today. Keep a copy of it to fall back to on demo day, then switch it to the gate
 ```bash
 cp ~/.config/g1d/llm.env ~/.config/g1d/llm.env.direct      # fallback: copy it back if the gateway has a problem
 # edit ~/.config/g1d/llm.env:
-#   LLM_URL=https://<gateway-fqdn>/v1
+#   LLM_URL=https://10.32.55.6/v1
 #   LLM_NAME=qwen3.6-35b
 #   NS_AIG_TOKEN=<gateway token>
-#   NS_AIG_SLUG=<custom provider name, e.g. custdgx>
-#   LLM_CA=/home/<you>/.config/g1d/aig-ca.pem        # absolute path; leave it out if the certificate is CA-signed
-#   LLM_API_KEY=<proxy key>                           # only if the gateway forwards it
+#   NS_AIG_SLUG=cust-dgx
+#   LLM_CA=/home/<you>/.config/g1d/aig-ca.pem        # absolute path
+#   LLM_CA_PIN=1                                      # the self-signed cert names the IP as a DNS name
+#   LLM_API_KEY=<proxy key>                           # the gateway forwards it to the DGX
 BIND=0.0.0.0 bash scripts/demo_command.sh          # or demo_model.sh: it loads llm.env; demo_loop.sh keeps the settings
 ```
 
