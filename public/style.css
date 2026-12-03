@@ -9,7 +9,7 @@
 .mitre-tag{font:11px/1.3 monospace;letter-spacing:.3px;color:#f0c674;background:#332a16;border:1px solid #5c4a22;padding:3px 7px;border-radius:4px;white-space:nowrap;display:inline-block}
 .attack-card .mitre-tag{align-self:flex-start}
 .decision-content .mitre-tag{vertical-align:middle}
-#block-flash{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;pointer-events:none;background:radial-gradient(ellipse at center,#ff3b4033 0,#ff3b4010 45%,transparent 70%);border:3px solid var(--red);box-shadow:inset 0 0 90px #ff3b4055}
+#block-flash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;pointer-events:none;background:radial-gradient(ellipse at center,#140608e0 0,#140608b8 38%,#ff3b4018 75%);border:3px solid var(--red);box-shadow:inset 0 0 90px #ff3b4055}
 #block-flash .bf-title{font:800 clamp(28px,5vw,46px)/1 Inter,Arial,sans-serif;letter-spacing:2px;color:#ff6469;text-shadow:0 2px 22px #ff3b40aa}
 #block-flash b{font:600 20px monospace;color:#ffd0d2}
 #block-flash small{max-width:80%;color:#ffe3e4;font-size:13px;line-height:1.5}
