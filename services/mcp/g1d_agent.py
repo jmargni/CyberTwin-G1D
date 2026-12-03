@@ -203,6 +203,8 @@ class Agent:
         out, err = self.mcp.call(name, args)
         self.log(f"  ← {'ERROR ' if err else ''}{json.dumps(out, ensure_ascii=False)[:300]}")
         if isinstance(out, dict) and 'decision' in out: self.done.append(f"{name} {out['decision']} {out.get('rule_id', '')}".strip())
+        elif name == 'get_state' and isinstance(out, dict):  # what was read, in case the gateway blocks the summary
+            self.done.append(f"state: mode {out.get('mode')}, column {out.get('height')} m, gripper {out.get('gripper')}")
         if not name.startswith('plan_') or err: return out
         if not self.confirm(out):
             self.log('  ✗ plan rejected by the human'); return {'approved': False, 'note': 'the human rejected the plan; nothing moved'}

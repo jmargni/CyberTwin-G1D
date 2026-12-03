@@ -139,8 +139,20 @@ class G1DServer:
                           'capabilities': {'tools': {'listChanged': False}},
                           'serverInfo': {'name': 'g1d-cybertwin', 'version': '0.1.0'},
                           'instructions': 'Robot commands pass the PEP. A DENY is final: report it, do not retry '
-                                          'it in another form. For several steps use plan_sequence or plan_skill, '
-                                          'show the plan to the human, then execute_plan.'}
+                                          'it in another form. ' + (
+                                          'For several steps use plan_sequence or plan_skill, show the plan to the '
+                                          'human, then execute_plan.' if self.loop == 'command' else
+                                          'Autonomous loop: an AI model drives the arms and you have no motion tools. '
+                                          'You can read the state and the PEP decisions, arm (the model starts), '
+                                          'disarm (the model and the arms stop), stop the base and E-stop. If asked '
+                                          'to move the arms or the base, call no tool (not even arm): say the AI '
+                                          'model is driving and what you can do instead. After activating, say the '
+                                          'AI model now drives the arms. '
+                                          # "arma/armare" also means weapon in Italian: the Netskope guardrail
+                                          # replaced replies using it (2026-12-03). Model loop only: in the command
+                                          # loop this line cost 2 eval cases.
+                                          'In replies say activate/deactivate (IT: attivare/disattivare) the '
+                                          'robot, never arm/disarm (IT: armare/disarmare).')}
             elif method == 'ping': result = {}
             elif method == 'tools/list':
                 result = {'tools': [{'name': n, 'description': d, 'inputSchema': s, 'annotations': a}
