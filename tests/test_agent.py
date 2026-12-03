@@ -191,4 +191,6 @@ class GatewayTests(unittest.TestCase):
             agent = g1d_agent.Agent(mcp, g1d_agent.llm_chat(f'http://127.0.0.1:{srv.server_port}/v1'), lambda p: False, log=lambda *a: None)
             reply = agent.run('arma il robot')
             self.assertIn('arm ALLOW G1D-200', reply); self.assertIn('Netskope', reply)
+            n = len(agent.messages); agent.run('arma il robot')
+            self.assertEqual(len(agent.messages), n)  # behind the gateway each prompt starts from a clean history
         finally: del os.environ['NS_AIG_TOKEN']; srv.shutdown()

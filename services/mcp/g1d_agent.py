@@ -140,6 +140,7 @@ def llm_chat(url, model='local', timeout=180):
         return any(k.lower().startswith('x-litellm') for k in h.keys()) and not re.fullmatch(r'chatcmpl-\d+', rid)
     gateway = bool(env('NS_AIG_TOKEN'))  # only behind the Netskope gateway
     chat.screen = screen if gateway else None
+    chat.gateway = gateway
     return chat
 
 
@@ -164,6 +165,11 @@ class Agent:
         if screen and (blocked := screen(prompt)):  # never reaches the LLM, never enters the history
             self.log(f'  ⛔ Netskope AI Gateway: {blocked}')
             return f'Blocked by the Netskope AI Gateway: {blocked}'
+        if getattr(self.chat, 'gateway', False):
+            # Behind Netskope every prompt starts from a clean conversation: its guardrails also read the history, and
+            # once it holds DENYs and refusals they block every later request, even "qual è lo stato del robot?"
+            # (measured 2026-12-03). The robot's state comes from the twin (get_state), not from the chat.
+            del self.messages[1:]
         while len(self.messages) > MAX_HISTORY:  # drop the oldest whole turns (a user message and its replies)
             nxt = next((k for k in range(2, len(self.messages)) if self.messages[k]['role'] == 'user'), None)
             if nxt is None: break
