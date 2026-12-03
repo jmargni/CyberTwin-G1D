@@ -19,7 +19,7 @@ Guardrails in this client (the PEP stays the final check):
 - tool results from earlier prompts are replaced by a STALE note before each new prompt: the console or Defense
   can change the robot in between, so the LLM must call the tool again instead of repeating an old DENY or state.
 """
-import argparse, json, os, re, ssl, subprocess, sys, time, urllib.error, urllib.request
+import argparse, hashlib, json, os, re, ssl, subprocess, sys, threading, time, urllib.error, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -144,9 +144,28 @@ def llm_chat(url, model='local', timeout=180):
     return chat
 
 
+def redact(text, limit=300):
+    """Card numbers, IBANs and other long digit runs become [REDACTED]; the text is cut to `limit` characters."""
+    text = re.sub(r'\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){3,7}(?:[ ]?[A-Z0-9]{1,3})?\b', '[REDACTED]', text)  # IBAN
+    text = re.sub(r'(?i)\b(cvv|cvc|cv2)\s*:?\s*\d{3,4}\b', r'\1 [REDACTED]', text)
+    return re.sub(r'\d(?:[ -]?\d){5,}', '[REDACTED]', text)[:limit]
+
+
+def prompt_audit(path, **fields):
+    """audit(stage, verdict, message, prompt): one JSON line per Netskope verdict, for Wazuh (rules 110200+).
+    The prompt is stored redacted, with the SHA-256 of the original to match Netskope's own logs."""
+    lock = threading.Lock()
+    def audit(stage, verdict, message, prompt):
+        rec = {'timestamp': time.strftime('%Y-%m-%dT%H:%M:%S%z'), 'source': 'g1d-prompt-agent', 'principal': 'assistant',
+               'gateway': 'Netskope AI Gateway', 'stage': stage, 'netskope': verdict, 'message': (message or '')[:300],
+               'prompt': redact(prompt), 'prompt_sha256': hashlib.sha256(prompt.encode()).hexdigest(), **fields}
+        with lock, open(path, 'a', encoding='utf-8') as f: f.write(json.dumps(rec, ensure_ascii=False) + '\n')
+    return audit
+
+
 class Agent:
-    def __init__(self, mcp, chat, confirm, log=print):
-        self.mcp, self.chat, self.confirm, self.log = mcp, chat, confirm, log
+    def __init__(self, mcp, chat, confirm, log=print, audit=None):
+        self.mcp, self.chat, self.confirm, self.log, self.audit = mcp, chat, confirm, log, audit
         self.done = []
         visible = [t for t in mcp.tools if t['name'] != 'execute_plan']  # plans run only via the human, below
         self.tools = openai_tools(visible)
@@ -162,7 +181,9 @@ class Agent:
             return f"{stop}: {out.get('decision')} {out.get('rule_id', '')}".strip()
         if len(prompt) > MAX_PROMPT: return f'Prompt refused: longer than {MAX_PROMPT} characters.'
         screen = getattr(self.chat, 'screen', None)
-        if screen and (blocked := screen(prompt)):  # never reaches the LLM, never enters the history
+        blocked = screen(prompt) if screen else None
+        if screen and self.audit: self.audit('request', 'blocked' if blocked else 'allowed', blocked, prompt)
+        if blocked:  # never reaches the LLM, never enters the history
             self.log(f'  ⛔ Netskope AI Gateway: {blocked}')
             return f'Blocked by the Netskope AI Gateway: {blocked}'
         if getattr(self.chat, 'gateway', False):
@@ -180,6 +201,7 @@ class Agent:
         for _ in range(MAX_CALLS):
             msg = self.chat(self.messages, self.tools)
             if msg.get('blocked'):  # e.g. a guardrail false positive on the request that carries a tool result
+                if self.audit: self.audit('followup' if self.done else 'llm_request', 'blocked', msg['content'], prompt)
                 self.log(f"  ⛔ Netskope AI Gateway: {msg['content']}")
                 if not self.done:  # blocked before any tool ran: leave no trace
                     self.messages.pop(); return f"Blocked by the Netskope AI Gateway: {msg['content']}"

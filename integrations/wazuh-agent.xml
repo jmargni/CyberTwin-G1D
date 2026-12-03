@@ -5,3 +5,8 @@
   <log_format>json</log_format>
   <location>/opt/g1d-cyber-twin/data/events.jsonl</location>
 </localfile>
+<!-- Netskope AI Gateway verdicts on the prompt page's prompts (rules 110200-110203). -->
+<localfile>
+  <log_format>json</log_format>
+  <location>/opt/g1d-cyber-twin/data/prompts.jsonl</location>
+</localfile>

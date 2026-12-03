@@ -7,27 +7,30 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 EVENTS="$REPO/data/events.jsonl"
+PROMPTS="$REPO/data/prompts.jsonl"   # Netskope AI Gateway verdicts on the prompts (written by the prompt page)
 OSSEC_CONF="/var/ossec/etc/ossec.conf"
 
 [ "$(id -u)" -eq 0 ] || { echo "run with sudo"; exit 1; }
 [ -f "$OSSEC_CONF" ] || { echo "no $OSSEC_CONF - is the Wazuh agent installed here?"; exit 1; }
 
-# Point the agent's logcollector at the twin's event log (idempotent).
-if grep -qF "$EVENTS" "$OSSEC_CONF"; then
-  echo "localfile already present, skipping"
-else
-  cp "$OSSEC_CONF" "$OSSEC_CONF.g1d.bak"
-  awk -v loc="$EVENTS" '
-    /<\/ossec_config>/ && !done {
-      print "  <localfile>";
-      print "    <log_format>json</log_format>";
-      print "    <location>" loc "</location>";
-      print "  </localfile>";
-      done=1
-    } {print}
-  ' "$OSSEC_CONF.g1d.bak" > "$OSSEC_CONF"
-  echo "localfile -> $EVENTS (backup: $OSSEC_CONF.g1d.bak)"
-fi
+# Point the agent's logcollector at the twin's event log and the prompt log (idempotent).
+for LOG in "$EVENTS" "$PROMPTS"; do
+  if grep -qF "$LOG" "$OSSEC_CONF"; then
+    echo "localfile $LOG already present, skipping"
+  else
+    cp "$OSSEC_CONF" "$OSSEC_CONF.g1d.bak"
+    awk -v loc="$LOG" '
+      /<\/ossec_config>/ && !done {
+        print "  <localfile>";
+        print "    <log_format>json</log_format>";
+        print "    <location>" loc "</location>";
+        print "  </localfile>";
+        done=1
+      } {print}
+    ' "$OSSEC_CONF.g1d.bak" > "$OSSEC_CONF"
+    echo "localfile -> $LOG (backup: $OSSEC_CONF.g1d.bak)"
+  fi
+done
 
 # The agent's logcollector runs as root and must descend to the file. If $HOME is 0750
 # and the agent runs as the 'wazuh' user, grant traversal: chmod o+x on each parent dir.

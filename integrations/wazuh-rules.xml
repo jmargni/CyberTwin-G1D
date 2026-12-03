@@ -1,5 +1,5 @@
 <!-- Wazuh MANAGER: /var/ossec/etc/rules/g1d_rules.xml
-     Verificare che gli ID 110000-110111 non siano gia utilizzati. -->
+     Verificare che gli ID 110000-110111 e 110200-110203 non siano gia utilizzati. -->
 <group name="g1d,robotics,">
   <rule id="110000" level="0">
     <decoded_as>json</decoded_as>
@@ -27,4 +27,30 @@
   <rule id="110109" level="12"><if_sid>110000</if_sid><field name="rule_id">^G1D-109$</field><description>G1-D geofence / zona interdetta</description></rule>
   <rule id="110110" level="10"><if_sid>110000</if_sid><field name="rule_id">^G1D-110$</field><description>G1-D command flooding (DoS)</description></rule>
   <rule id="110111" level="12"><if_sid>110000</if_sid><field name="rule_id">^G1D-111$</field><description>G1-D principal locked out after repeated security violations</description></rule>
+</group>
+<!-- Prompt control (services/mcp, data/prompts.jsonl): Netskope AI Gateway verdicts on the human's prompts.
+     The robot commands those prompts lead to are the PEP events above (principal assistant, origin mcp). -->
+<group name="g1d,robotics,netskope,ai_gateway,">
+  <rule id="110200" level="0">
+    <decoded_as>json</decoded_as>
+    <field name="source">^g1d-prompt-agent$</field>
+    <description>G1-D prompt through the Netskope AI Gateway</description>
+  </rule>
+  <rule id="110201" level="3">
+    <if_sid>110200</if_sid>
+    <field name="netskope">^allowed$</field>
+    <description>G1-D prompt allowed by the Netskope AI Gateway</description>
+  </rule>
+  <rule id="110202" level="10">
+    <if_sid>110200</if_sid>
+    <field name="netskope">^blocked$</field>
+    <field name="stage">^request$</field>
+    <description>G1-D prompt blocked by the Netskope AI Gateway: $(message)</description>
+  </rule>
+  <rule id="110203" level="6">
+    <if_sid>110200</if_sid>
+    <field name="netskope">^blocked$</field>
+    <field name="stage">^followup$|^llm_request$</field>
+    <description>Netskope AI Gateway blocked a later LLM step of a G1-D prompt: $(message)</description>
+  </rule>
 </group>

@@ -65,7 +65,10 @@ class Session:
 
 def serve(host, port, twin_url, llm_url, model, loop):
     mcp_cmd = [sys.executable, str(HERE / 'g1d_mcp.py'), '--twin_url', twin_url, '--loop', loop]
-    session = Session(ga.Agent(ga.McpClient(mcp_cmd), ga.llm_chat(llm_url, model), None))
+    chat = ga.llm_chat(llm_url, model)
+    # Behind Netskope: each verdict on a human prompt goes to the twin's data dir, next to the PEP log, for Wazuh.
+    audit = ga.prompt_audit(HERE.parent.parent / 'data' / 'prompts.jsonl', loop=loop, model=model) if chat.gateway else None
+    session = Session(ga.Agent(ga.McpClient(mcp_cmd), chat, None, audit=audit))
     stopper, stop_lock = ga.McpClient(mcp_cmd), threading.Lock()
     # Filled into prompt.html: the real LLM path in the header, and quick prompts tested for this loop (docs/DEMO-*.md).
     llm = 'LLM locale' if model == 'local' else f'LLM {model}' + (' via Netskope AI Gateway' if os.environ.get('NS_AIG_TOKEN') else '')

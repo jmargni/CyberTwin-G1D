@@ -62,6 +62,42 @@ the High/Critical severity tiles on the dashboard, standing out from the
 level-8 denials. Wazuh severity bands: Low 0–6, Medium 7–11, High 12–14,
 Critical 15+.
 
+## Prompts through the Netskope AI Gateway
+
+The PEP log already shows the robot commands a prompt leads to (principal `assistant`, `origin: mcp`). A prompt
+that Netskope blocks never reaches the PEP, so the prompt page (`g1d_web.py`) also writes **`data/prompts.jsonl`**:
+one JSON line per Netskope verdict, only when the LLM goes through the gateway (`NS_AIG_TOKEN` set).
+
+| Field | Value |
+|---|---|
+| `source` | `g1d-prompt-agent` |
+| `stage` | `request` (the human's prompt), `followup` (a later LLM step after a command ran), `llm_request` (a later step, no command yet) |
+| `netskope` | `allowed` or `blocked` |
+| `message` | the gateway's guardrail message when blocked |
+| `prompt` | the prompt, **redacted**: card numbers, IBANs, CVVs and other long digit runs become `[REDACTED]`; cut to 300 characters |
+| `prompt_sha256` | hash of the original prompt, to match Netskope's own logs |
+| `loop`, `model` | command / model loop, LLM model |
+
+The LLM's replies are not logged. Rules (`integrations/wazuh-rules.xml`, group `netskope`):
+
+| Event | Wazuh rule | Level |
+|---|---|---|
+| prompt allowed by Netskope | 110201 | 3 |
+| **prompt blocked by Netskope** (injection, sensitive data, harmful request) | **110202** | **10** |
+| Netskope blocked a later LLM step (often a false positive, e.g. "arma") | 110203 | 6 |
+
+Setup, once:
+
+```bash
+sudo bash scripts/wazuh_agent_setup.sh      # on the twin's machine (cyberrotate): adds the prompts.jsonl localfile
+# on the manager: load the new rules
+sudo install -o wazuh -g wazuh -m 660 integrations/wazuh-rules.xml /var/ossec/etc/rules/g1d_rules.xml
+sudo systemctl restart wazuh-manager
+```
+
+(Single host: `sudo bash scripts/wazuh_setup.sh` does both and runs a logtest of a blocked prompt.)
+Dashboard filter: `rule.groups: netskope`, or `rule.id: 110202` for the blocks only.
+
 ## The line to say
 
 "Blocking the command is the robot staying safe. The alert is your SOC finding
