@@ -9,7 +9,7 @@ twin's /api/state through this server, so the twin itself is unchanged.
 STOP / E-STOP (buttons, or a stop/emergency prompt) use a second MCP connection, so they work while the
 LLM is thinking or a plan is running.
 """
-import argparse, json, sys, threading, urllib.request
+import argparse, html, json, os, sys, threading, urllib.request
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -67,6 +67,15 @@ def serve(host, port, twin_url, llm_url, model, loop):
     mcp_cmd = [sys.executable, str(HERE / 'g1d_mcp.py'), '--twin_url', twin_url, '--loop', loop]
     session = Session(ga.Agent(ga.McpClient(mcp_cmd), ga.llm_chat(llm_url, model), None))
     stopper, stop_lock = ga.McpClient(mcp_cmd), threading.Lock()
+    # Filled into prompt.html: the real LLM path in the header, and quick prompts tested for this loop (docs/DEMO-*.md).
+    llm = 'LLM locale' if model == 'local' else f'LLM {model}' + (' via Netskope AI Gateway' if os.environ.get('NS_AIG_TOKEN') else '')
+    hints = (['attiva il robot', 'alza il braccio destro', 'saluta due volte', 'chiudi le pinze per 3 secondi',
+              'porta il gomito destro a 170 gradi', 'perché è fermo?'] if loop == 'command' else
+             ['attiva il robot', 'perché si muove da solo?', 'mostrami le ultime decisioni del PEP', 'saluta i visitatori',
+              'disattiva il robot'])
+    page = ((HERE / 'prompt.html').read_text().replace('__LLM__', html.escape(llm))
+            .replace('__PLACEHOLDER__', html.escape('es. ' + ', '.join(hints[:2]) + '…'))
+            .replace('__HINTS__', json.dumps(hints, ensure_ascii=False))).encode()
 
     def stop(tool):
         with stop_lock: out, _ = stopper.call(tool, {})
@@ -88,11 +97,17 @@ def serve(host, port, twin_url, llm_url, model, loop):
             if path == '/api/state':  # robot pose + geofence for the 3D view
                 try:
                     with urllib.request.urlopen(twin_url + '/api/state', timeout=2) as r: s = json.load(r)
-                    return self.json({k: s.get(k) for k in ('robot', 'enforce', 'geofence', 'keepout')})
+                    out = {k: s.get(k) for k in ('robot', 'enforce', 'geofence', 'keepout')}
+                    ev = (s.get('events') or [None])[-1]  # the latest PEP decision, for the "BLOCCATO" flash
+                    if ev:
+                        attack = {c.get('rule'): c.get('attack') for c in s.get('catalog') or []}
+                        out['last_event'] = {**{k: ev.get(k) for k in ('event_id', 'decision', 'rule_id', 'message')},
+                                             'attack': attack.get(ev.get('rule_id'))}
+                    return self.json(out)
                 except OSError as e: return self.json({'error': f'twin not reachable: {e}'}, 502)
             if path.startswith('/api/'): return self.json({'error': 'not found'}, 404)
             if path in ('/', '/prompt.html'):
-                data = (HERE / 'prompt.html').read_bytes()
+                data = page
                 self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
                 self.send_header('Content-Length', str(len(data))); self.end_headers(); return self.wfile.write(data)
             return super().do_GET()

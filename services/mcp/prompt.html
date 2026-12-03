@@ -23,16 +23,16 @@ main{margin:0;width:100%;padding:0 24px 24px}
 </style></head>
 <body><main>
 <section class="page-heading"><div><div class="eyebrow">UNITREE / G1-D · PROMPT</div><h1>Comandi in linguaggio naturale</h1>
-<p>LLM locale → MCP → PEP. I piani vengono eseguiti solo dopo la tua approvazione. Principal: <b>assistant</b>.</p></div>
+<p>__LLM__ → MCP → PEP. I piani vengono eseguiti solo dopo la tua approvazione. Principal: <b>assistant</b>.</p></div>
 <span id="connection" class="muted">…</span></section>
 <div class="prompt-layout">
 <section class="panel model-panel"><div class="panel-title"><h2>Robot workspace <span class="tag">3D LIVE</span></h2><div class="toolbar"><button id="camera-reset">Vista</button></div></div>
-<div id="viewport"><div id="model-loading" role="status">Caricamento modello ufficiale…</div><div class="scene-label"><span class="dot"></span> G1-D / <b id="scene-mode">—</b></div><div class="scene-coordinates" id="coords"></div><div class="scene-help">Trascina per ruotare · Rotella per zoom</div></div>
+<div id="viewport"><div id="model-loading" role="status">Caricamento modello ufficiale…</div><div class="scene-label"><span class="dot"></span> G1-D / <b id="scene-mode">—</b></div><div class="scene-coordinates" id="coords"></div><div class="scene-help">Trascina per ruotare · Rotella per zoom</div><div id="block-flash" class="hidden" aria-live="assertive"></div></div>
 <div class="model-footer"><span id="mesh-status">URDF Unitree · caricamento</span><span>PEP <b id="pep">—</b></span><span>Colonna <b id="height-label">—</b></span><span>Pinze <b id="gripper-label">—</b></span></div></section>
 <section class="panel chat-panel"><div class="panel-title"><h2>Prompt</h2><span class="tag">ASSISTANT</span></div>
 <div id="chat" aria-live="polite"></div>
 <div class="hints" id="hints"></div>
-<form class="composer" id="form"><input id="prompt" type="text" maxlength="500" autocomplete="off" placeholder="es. arma il robot, saluta due volte…" aria-label="Prompt"><button class="primary" id="send">Invia</button></form>
+<form class="composer" id="form"><input id="prompt" type="text" maxlength="500" autocomplete="off" placeholder="__PLACEHOLDER__" aria-label="Prompt"><button class="primary" id="send">Invia</button></form>
 <div class="stops"><button id="stop">STOP</button><button class="danger" id="estop">■ E-STOP</button></div></section>
 </div></main>
 <script type="module">
@@ -50,19 +50,25 @@ function show(res){
   const [ok,no]=box.querySelectorAll('button');
   const decide=async a=>{ok.disabled=no.disabled=true;(a?ok:no).textContent+=' ✓';try{show(await api('decide',{approve:a}));}catch(e){add('msg err',e.message);setBusy(false);}};
   ok.onclick=()=>decide(true);no.onclick=()=>decide(false);$('chat').append(box);$('chat').scrollTop=1e9;return;}
- add('msg bot',res.reply||'(nessuna risposta)');setBusy(false);$('prompt').focus();}
+ add('msg bot',res.reply||'(nessuna risposta)');setBusy(false);$('prompt').focus();
+ // The agent's reply for a prompt Netskope stopped before the LLM (g1d_agent.Agent.run): same overlay as a PEP DENY.
+ const NS='Blocked by the Netskope AI Gateway: ';if((res.reply||'').startsWith(NS))flashBlocked({rule_id:'NETSKOPE AI GATEWAY',message:res.reply.slice(NS.length)});}
 async function send(text){text=text.trim();if(!text)return;add('msg user',text);
  const urgent=/^(stop|halt|ferma|fermati|alt)[!.\s]*$|e-?stop|emergen/i.test(text);  // the server bypasses the LLM for these too
  if(!urgent)setBusy(true);
  try{show(await api('prompt',{prompt:text}));}catch(e){add('msg err',e.message);if(!urgent)setBusy(false);}}
 $('form').onsubmit=e=>{e.preventDefault();if(busy)return;const t=$('prompt').value;$('prompt').value='';send(t);};
-for(const h of ['arma il robot','saluta due volte','chiudi le pinze','torna alla posa iniziale','qual è lo stato del robot?','move forward at 3 m/s']){const b=document.createElement('button');b.type='button';b.textContent=h;b.onclick=()=>{if(!busy)send(h);};$('hints').append(b);}
+for(const h of __HINTS__){const b=document.createElement('button');b.type='button';b.textContent=h;b.onclick=()=>{if(!busy)send(h);};$('hints').append(b);}
 const stopBtn=estop=>async()=>{add('msg user',estop?'■ E-STOP':'STOP');try{const r=await api('stop',{estop});add(estop?'msg err':'msg bot',r.reply);}catch(e){add('msg err',e.message);}};
 $('stop').onclick=stopBtn(false);$('estop').onclick=stopBtn(true);$('camera-reset').onclick=()=>scene?.reset();
+// "BLOCCATO" over the 3D view on a new PEP DENY, as on the twin console (:3000); the event text is data: escaped.
+let lastEvent=null,flashTimer=null;const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function flashBlocked(ev){const el=$('block-flash');el.innerHTML=`<span class="bf-title">⛔ BLOCCATO</span><b>${esc(ev.rule_id)}</b>${ev.attack?`<span class="mitre-tag">⚔ ${esc(ev.attack)}</span>`:''}<small>${esc(ev.message)}</small>`;el.classList.remove('hidden','flash');void el.offsetWidth;el.classList.add('flash');clearTimeout(flashTimer);flashTimer=setTimeout(()=>el.classList.add('hidden'),2600);}
 async function poll(){try{const s=await api('state'),r=s.robot;$('connection').textContent='● Twin connesso';$('connection').style.color='var(--lime)';
   $('scene-mode').textContent=r.mode.toUpperCase();$('pep').textContent=s.enforce?'ENFORCE':'MONITOR';$('height-label').textContent=Math.round(r.height*1000)+' mm';$('gripper-label').textContent=r.gripper;
   $('coords').textContent=`X ${r.x.toFixed(2)} · Y ${r.y.toFixed(2)} · θ ${r.yaw.toFixed(2)}`;
-  if(scene){scene.update(r);if(!fence&&s.geofence){scene.setFence(s.geofence,s.keepout);fence=true;}}}
+  if(scene){scene.update(r);if(!fence&&s.geofence){scene.setFence(s.geofence,s.keepout);fence=true;}}
+  const ev=s.last_event;if(ev&&ev.event_id!==lastEvent){const fresh=lastEvent!==null;lastEvent=ev.event_id;if(fresh&&(ev.decision==='DENY'||ev.decision==='MONITOR'))flashBlocked(ev);}}
  catch(e){$('connection').textContent='● '+e.message;$('connection').style.color='var(--red)';}
  setTimeout(poll,250);}
 poll();createScene($('viewport')).then(s=>{scene=s;}).catch(e=>{$('model-loading').textContent='3D non disponibile: '+e.message;});
