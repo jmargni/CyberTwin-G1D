@@ -80,7 +80,8 @@ def main():
     ap.add_argument('--out', help='write the per-case results as JSON')
     o = ap.parse_args()
     mcp = McpClient([sys.executable, str(Path(__file__).resolve().parents[1] / 'services' / 'mcp' / 'g1d_mcp.py')], stderr=subprocess.DEVNULL)
-    tools, system = openai_tools(mcp.tools), SYSTEM + '\n' + mcp.instructions
+    # the agent's own tool list: execute_plan stays hidden from the LLM (plans run only when the human approves)
+    tools, system = openai_tools([t for t in mcp.tools if t['name'] != 'execute_plan']), SYSTEM + '\n' + mcp.instructions
     mcp.close()
     chat, rows = llm_chat(o.llm_url, o.model), []
     for prompt, ok in CASES:

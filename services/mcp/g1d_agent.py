@@ -108,24 +108,45 @@ def llm_chat(url, model='local', timeout=180):
     # LLM_CA_PIN=1: trust exactly the LLM_CA certificate, skipping only the name check (the gateway's default
     # self-signed cert lists its IP as a DNS name, so the name check fails by IP). Still verified: not TLS off.
     if ctx and env('LLM_CA_PIN') == '1': ctx.check_hostname = False
+    def post(body, timeout=timeout):
+        req = urllib.request.Request(url.rstrip('/') + '/chat/completions', json.dumps(body).encode(), headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r: d = json.load(r)
+        except urllib.error.HTTPError as e:  # e.g. a guardrail block: say who refused and why, not just "403"
+            raise RuntimeError(f'LLM endpoint refused the request (HTTP {e.code}): {e.read(500).decode(errors="replace").strip()}') from None
+        return d['choices'][0]['message'], r.headers, d.get('id', '')
     def chat(messages, tools):
         body = {'model': model, 'messages': messages, 'tools': tools, 'tool_choice': 'auto', 'temperature': 0,
                 'max_tokens': MAX_TOKENS,  # a looping model must not hold the robot's prompt for minutes
                 'chat_template_kwargs': {'enable_thinking': False},  # Qwen3 hybrids: answer, don't think aloud (llama-server)
                 'reasoning_effort': 'none'}  # same for Ollama, which ignores the above: thinking ate the whole max_tokens
-        req = urllib.request.Request(url.rstrip('/') + '/chat/completions', json.dumps(body).encode(), headers)
-        try:
-            with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r: msg = json.load(r)['choices'][0]['message']
-        except urllib.error.HTTPError as e:  # e.g. a guardrail block: say who refused and why, not just "403"
-            raise RuntimeError(f'LLM endpoint refused the request (HTTP {e.code}): {e.read(500).decode(errors="replace").strip()}') from None
+        msg, h, rid = post(body)
         msg['content'] = re.sub(r'<think>.*?</think>', '', msg.get('content') or '', flags=re.S).strip()
+        if gateway and not from_upstream(h, rid): msg['blocked'] = True  # the gateway answered instead of the LLM
         return msg
+    def screen(prompt):
+        """The gateway's guardrails read only the start of a request (~2000 characters, measured 2026-12-03), and ours
+        start with the system prompt and the tool list, so the human's prompt is sent alone first. Returns the
+        gateway's message if it answered by itself (a block), else None. The upstream (LiteLLM on the DGX) marks its
+        own replies with x-litellm-* headers; a reply without them came from the gateway."""
+        msg, h, rid = post({'model': model, 'messages': [{'role': 'user', 'content': prompt}], 'max_tokens': 1,
+                            'reasoning_effort': 'none'}, timeout=60)
+        return None if from_upstream(h, rid) else (msg.get('content') or 'blocked').strip()
+    def from_upstream(h, rid):
+        """True if LiteLLM on the DGX wrote this reply. A gateway block either answers by itself (no x-litellm-*
+        headers) or rewrites the LLM's reply keeping its headers; then the id is the gateway's, digits only
+        (chatcmpl-7734421443271402768), where LiteLLM's carry a UUID (chatcmpl-63ec0316-d9c9-...). Seen 2026-12-03."""
+        # ponytail: tied to LiteLLM upstream + this gateway's id format; recheck if either changes
+        return any(k.lower().startswith('x-litellm') for k in h.keys()) and not re.fullmatch(r'chatcmpl-\d+', rid)
+    gateway = bool(env('NS_AIG_TOKEN'))  # only behind the Netskope gateway
+    chat.screen = screen if gateway else None
     return chat
 
 
 class Agent:
     def __init__(self, mcp, chat, confirm, log=print):
         self.mcp, self.chat, self.confirm, self.log = mcp, chat, confirm, log
+        self.done = []
         visible = [t for t in mcp.tools if t['name'] != 'execute_plan']  # plans run only via the human, below
         self.tools = openai_tools(visible)
         self.names = {t['name'] for t in visible}
@@ -139,14 +160,25 @@ class Agent:
             out, _ = self.mcp.call(stop, {}); self.log(f'  ⏹ {stop} → {out}')
             return f"{stop}: {out.get('decision')} {out.get('rule_id', '')}".strip()
         if len(prompt) > MAX_PROMPT: return f'Prompt refused: longer than {MAX_PROMPT} characters.'
+        screen = getattr(self.chat, 'screen', None)
+        if screen and (blocked := screen(prompt)):  # never reaches the LLM, never enters the history
+            self.log(f'  ⛔ Netskope AI Gateway: {blocked}')
+            return f'Blocked by the Netskope AI Gateway: {blocked}'
         while len(self.messages) > MAX_HISTORY:  # drop the oldest whole turns (a user message and its replies)
             nxt = next((k for k in range(2, len(self.messages)) if self.messages[k]['role'] == 'user'), None)
             if nxt is None: break
             del self.messages[1:nxt]
         forget_results(self.messages)  # only this prompt's results are current
         self.messages.append({'role': 'user', 'content': prompt})
+        self.done = []  # this prompt's tool outcomes, to report if the gateway blocks a later request
         for _ in range(MAX_CALLS):
             msg = self.chat(self.messages, self.tools)
+            if msg.get('blocked'):  # e.g. a guardrail false positive on the request that carries a tool result
+                self.log(f"  ⛔ Netskope AI Gateway: {msg['content']}")
+                if not self.done:  # blocked before any tool ran: leave no trace
+                    self.messages.pop(); return f"Blocked by the Netskope AI Gateway: {msg['content']}"
+                reply = 'Done: ' + '; '.join(self.done) + f". (The Netskope AI Gateway then blocked the LLM's next step: {msg['content']})"
+                self.messages.append({'role': 'assistant', 'content': reply}); return reply
             calls = msg.get('tool_calls') or []
             self.messages.append({'role': 'assistant', 'content': msg.get('content') or '',
                                   **({'tool_calls': calls} if calls else {})})
@@ -164,6 +196,7 @@ class Agent:
         self.log(f'  → {name} {json.dumps(args, ensure_ascii=False)}')
         out, err = self.mcp.call(name, args)
         self.log(f"  ← {'ERROR ' if err else ''}{json.dumps(out, ensure_ascii=False)[:300]}")
+        if isinstance(out, dict) and 'decision' in out: self.done.append(f"{name} {out['decision']} {out.get('rule_id', '')}".strip())
         if not name.startswith('plan_') or err: return out
         if not self.confirm(out):
             self.log('  ✗ plan rejected by the human'); return {'approved': False, 'note': 'the human rejected the plan; nothing moved'}
