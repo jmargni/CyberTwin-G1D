@@ -102,6 +102,7 @@ def serve(host, port, twin_url, llm_url, model, loop):
                     if ev:
                         attack = {c.get('rule'): c.get('attack') for c in s.get('catalog') or []}
                         out['last_event'] = {**{k: ev.get(k) for k in ('event_id', 'decision', 'rule_id', 'message')},
+                                             'action': (ev.get('request') or {}).get('action'),
                                              'attack': attack.get(ev.get('rule_id'))}
                     return self.json(out)
                 except OSError as e: return self.json({'error': f'twin not reachable: {e}'}, 502)

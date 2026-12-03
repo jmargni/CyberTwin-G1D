@@ -62,13 +62,16 @@ for(const h of __HINTS__){const b=document.createElement('button');b.type='butto
 const stopBtn=estop=>async()=>{add('msg user',estop?'■ E-STOP':'STOP');try{const r=await api('stop',{estop});add(estop?'msg err':'msg bot',r.reply);}catch(e){add('msg err',e.message);}};
 $('stop').onclick=stopBtn(false);$('estop').onclick=stopBtn(true);$('camera-reset').onclick=()=>scene?.reset();
 // "BLOCCATO" over the 3D view on a new PEP DENY, as on the twin console (:3000); the event text is data: escaped.
-let lastEvent=null,flashTimer=null;const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let lastEvent=null,lastDeny=null,flashTimer=null;const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function flashBlocked(ev){const el=$('block-flash');el.innerHTML=`<span class="bf-title">⛔ BLOCCATO</span><b>${esc(ev.rule_id)}</b>${ev.attack?`<span class="mitre-tag">⚔ ${esc(ev.attack)}</span>`:''}<small>${esc(ev.message)}</small>`;el.classList.remove('hidden','flash');void el.offsetWidth;el.classList.add('flash');clearTimeout(flashTimer);flashTimer=setTimeout(()=>el.classList.add('hidden'),2600);}
 async function poll(){try{const s=await api('state'),r=s.robot;$('connection').textContent='● Twin connesso';$('connection').style.color='var(--lime)';
   $('scene-mode').textContent=r.mode.toUpperCase();$('pep').textContent=s.enforce?'ENFORCE':'MONITOR';$('height-label').textContent=Math.round(r.height*1000)+' mm';$('gripper-label').textContent=r.gripper;
   $('coords').textContent=`X ${r.x.toFixed(2)} · Y ${r.y.toFixed(2)} · θ ${r.yaw.toFixed(2)}`;
   if(scene){scene.update(r);if(!fence&&s.geofence){scene.setFence(s.geofence,s.keepout);fence=true;}}
-  const ev=s.last_event;if(ev&&ev.event_id!==lastEvent){const fresh=lastEvent!==null;lastEvent=ev.event_id;if(fresh&&(ev.decision==='DENY'||ev.decision==='MONITOR'))flashBlocked(ev);}}
+  const ev=s.last_event;if(ev&&ev.event_id!==lastEvent){const fresh=lastEvent!==null;lastEvent=ev.event_id;
+   // A run of the same denial (e.g. the relay's hold chunk while disarmed, every ~3 s) flashes only the first time.
+   const key=ev.rule_id+'|'+ev.action,deny=ev.decision==='DENY'||ev.decision==='MONITOR';
+   if(fresh&&deny&&key!==lastDeny)flashBlocked(ev);lastDeny=deny?key:null;}}
  catch(e){$('connection').textContent='● '+e.message;$('connection').style.color='var(--red)';}
  setTimeout(poll,250);}
 poll();createScene($('viewport')).then(s=>{scene=s;}).catch(e=>{$('model-loading').textContent='3D non disponibile: '+e.message;});
