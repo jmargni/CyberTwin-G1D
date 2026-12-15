@@ -48,11 +48,13 @@ repeats by itself, with a pause of about 8 s at the end of each episode.
 
 Only when the DGX is free (a model server takes about 30 GB; not during a fine-tuning run).
 
-1. On the DGX, in the WMA repo:
+**Step by step, one tmux window per command: [MODEL-LOOP-COMMANDS.txt](MODEL-LOOP-COMMANDS.txt)** (model on the DGX,
+twin/PEP, simulator in scene 116, adapter, prompt page; tested 2026-12-15). The one-command version:
+
+1. On the DGX, in the running `unifolm` container (`docker exec -it -w ~/unifolm-world-model-action unifolm bash --norc`):
 
    ```bash
-   ./dgx_container.sh                                                           # runs with --network host
-   RUN=sim_ft20 HOST=0.0.0.0 PORT=8010 AMP=1 NO_VIDEO=1 ./serve_ckpt.sh 4000      # wait for "Application startup complete"
+   DDIM_STEPS=16 SEED=123 AMP=1 NO_VIDEO=1 ETA=0 STATS=sim HOST=0.0.0.0 PORT=8010 RUN=sim_ft20 ./serve_ckpt.sh 4000
    ```
 
    `sim_ft20` step 4000 is the camera-task model (15/40 in the box on the bench). Keep the default `STATS=sim`; never
@@ -62,8 +64,11 @@ Only when the DGX is free (a model server takes about 30 GB; not during a fine-t
 
    ```bash
    curl -s -m 3 http://10.32.55.4:8010/docs | head -c 100     # anything back = reachable
-   BIND=0.0.0.0 MODEL_URL=http://10.32.55.4:8010 bash scripts/demo_model.sh
+   BIND=0.0.0.0 SCENE_EP=116 MODEL_URL=http://10.32.55.4:8010 bash scripts/demo_model.sh
    ```
+
+   `SCENE_EP=116` starts the simulator and the adapter in real episode 116's scene: the one `sim_ft20` 4000 packed and
+   closed in the bench. Leave it out for the default scene.
 
    No `replay` window: the adapter asks the WMA server. If the `curl` gets nothing, start the server without `HOST`
    and tunnel it: `ssh -N -L 8010:127.0.0.1:8010 <dgx-user>@10.32.55.4`, then `MODEL_URL=http://127.0.0.1:8010`.
@@ -72,7 +77,7 @@ Notes for WMA:
 
 - **Ramp-in.** The adapter moves from the measured pose to the model's first action in small steps (`--ramp_speed`
   2.5 rad/s, default on). Without it the model's first step (left wrist ~0.22 rad in 1/15 s) was always over the
-  PEP's 3 rad/s and the robot never started. The `client` window shows `>>> Ramp-in: N steps`. Not yet tested live.
+  PEP's 3 rad/s and the robot never started. The `client` window shows `>>> Ramp-in: N steps`. Works live.
 - **PEP DENYs are expected.** About 1 answer in 3 of `sim_ft20` 4000 jumps a joint faster than 3 rad/s inside the
   chunk: DENY G1D-102, the adapter waits 1 s and asks again. Show it as the PEP at work; tell the audience first.
 - **cyberrotate is slow for WMA** (cameras ~3.4 fps instead of 30, adapter ~7 Hz instead of 15): the model sees stale

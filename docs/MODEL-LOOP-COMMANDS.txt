@@ -1,0 +1,94 @@
+MODEL (AUTONOMOUS) LOOP WITH THE WMA MODEL: COMMANDS IN EXECUTION ORDER
+=======================================================================
+One tmux window per step. Model on the DGX, everything else on cyberrotate.
+Model: sim_ft20 step 4000 (best camera-packing checkpoint, bench settings, clip on).
+Scene: real episode 116 (packed AND closed by sim_ft20 4000 in the bench, 19 answers).
+Tested 2026-12-15.
+
+Two variants:
+  A. WITHOUT PEP (fast packing demo): steps 1, 2, 4a, 5a, 7a.  The model drives the simulator directly,
+     no twin, no checks, no arming, no audit log. Every chunk is executed, including the ~1 in 3 faster than
+     3 rad/s that the PEP would deny.
+  B. WITH PEP (security demo): steps 1, 2, 3, 4b, 5b, (6), 7b.
+
+
+1. WMA MODEL ON THE DGX  (from your PC)
+---------------------------------------
+ssh dgsxadmin@10.32.55.4
+tmux new -s wma
+docker exec -it -w /home/dgsxadmin/unifolm-world-model-action unifolm bash --norc
+DDIM_STEPS=16 SEED=123 AMP=1 NO_VIDEO=1 ETA=0 STATS=sim HOST=0.0.0.0 PORT=8010 RUN=sim_ft20 ./serve_ckpt.sh 4000
+
+  - Wait for "Application startup complete" (~50 s). Detach: Ctrl-b d.
+  - bash --norc: without it the container shell activates the home miniforge Python (pkg_resources error).
+  - HOST=0.0.0.0: cyberrotate reaches it directly, no tunnel.
+  - Needs ~30 GB on the DGX: check first with "free -g" (outside the container) that no training runs.
+
+
+2. CHECK THE MODEL FROM CYBERROTATE
+-----------------------------------
+ssh rotate@cyberrotate
+curl -s -o /dev/null -w "%{http_code}\n" http://10.32.55.4:8010/docs        # 200 = ready
+
+
+3. TWIN + PEP  (variant B only; cyberrotate; consoles :3000 Twin/Comandi/SIEM and :4000 Defense)
+-----------------------------------------------------------------------------------------------
+cd ~/unitreelab/DGS-CyberTwin-G1D
+python3 server.py --host 0.0.0.0
+
+
+4. SIMULATOR, WEB VIEW ONLY, SCENE 116  (cyberrotate; http://cyberrotate:8080)
+------------------------------------------------------------------------------
+cd ~/unitreelab/unifolm-world-model-action/unitree_deploy/scripts
+
+4a. without PEP (no twin):
+~/anaconda3/envs/unitree_deploy/bin/python sim_g1_robot.py --robot g1d --auto_reset --headless \
+  --web_port 8080 --web_host 0.0.0.0 --real_episode 116 --grip_friction 3.0
+
+4b. with PEP (base, column and torso follow the twin):
+~/anaconda3/envs/unitree_deploy/bin/python sim_g1_robot.py --robot g1d --auto_reset --headless \
+  --web_port 8080 --web_host 0.0.0.0 --twin_url http://127.0.0.1:3000 --real_episode 116 --grip_friction 3.0
+
+  - --grip_friction 3.0: finger pad friction (default 1.5, as in training and the bench). The camera is held by
+    friction only and slipped out of the right hand at 1.5. A demo tweak: the physics then differs from training.
+  - Start it ONCE. "Address already in use" (8080 / 5555) = a simulator is already running:
+    find it with  ss -ltnp 'sport = :8080'  and stop it, or keep it.
+
+
+5. ADAPTER (robot_client / postino)  (cyberrotate; start after the simulator)
+----------------------------------------------------------------------------
+cd ~/unitreelab/unifolm-world-model-action/unitree_deploy/scripts
+
+5a. without PEP (the model starts driving at once):
+UNITREE_IMAGE_SERVER=127.0.0.1 ~/anaconda3/envs/unitree_deploy/bin/python robot_client.py --control_freq 15 \
+  --server_url http://10.32.55.4:8010 --real_episode 116
+
+5b. with PEP (every chunk checked by the twin):
+UNITREE_IMAGE_SERVER=127.0.0.1 ~/anaconda3/envs/unitree_deploy/bin/python robot_client.py --control_freq 15 \
+  --server_url http://10.32.55.4:8010 --pep_url http://127.0.0.1:3000 --real_episode 116
+
+  - 5b: "PEP start pose: DENY G1D-107" until the robot is enabled: normal.
+
+
+6. PROMPT PAGE  (variant B only, optional; cyberrotate; http://cyberrotate:3002, LLM through Netskope)
+------------------------------------------------------------------------------------------------------
+cd ~/unitreelab/DGS-CyberTwin-G1D
+set -a; . ~/.config/g1d/llm.env; set +a
+python3 services/mcp/g1d_web.py --host 0.0.0.0 --loop model --llm_url "$LLM_URL" --model "$LLM_NAME"
+
+
+7. THE RUN
+----------
+7a. without PEP: the adapter starts packing as soon as it connects. Adapter window: ">>> Ramp-in: N steps", then
+    one chunk per answer (~12 s each; ~19 answers if it goes as in the bench).
+7b. with PEP: enable the robot ("attiva il robot" on the prompt page, or "Arma robot" on
+    http://cyberrotate:3000/#commands). Then "PEP chunk: ALLOW G1D-200", now and then "DENY G1D-102" (re-ask).
+
+Start over: Ctrl-C the adapter, press "reset scene" in the web view (or wait for --auto_reset), start the adapter
+again (it starts from the scene's first pose).
+
+
+8. STOP
+-------
+cyberrotate: Ctrl-C in the adapter, simulator (and prompt page, twin) windows.
+DGX: ssh dgsxadmin@10.32.55.4 -t tmux attach -t wma, then Ctrl-C (frees ~30 GB; the server has no login).

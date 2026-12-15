@@ -64,6 +64,9 @@ if [ -n "$MODEL_URL" ]; then
   MODEL_WIN=""; SERVER_ARG=" --server_url $MODEL_URL"
   curl -s -m 3 -o /dev/null "$MODEL_URL" || echo "warning: nothing answers at MODEL_URL=$MODEL_URL (tunnel up? server started?)"
 fi
+# Scene of a real episode (objects where they stood, its first arm pose) for sim and adapter, e.g. SCENE_EP=116:
+# the scene sim_ft20 4000 packed and closed in the bench (19 answers). Unset = the default scene.
+SCENE_ARG="${SCENE_EP:+ --real_episode $SCENE_EP}"
 
 tmux has-session -t $SESSION 2>/dev/null && { echo "session '$SESSION' already up — attach: tmux attach -t $SESSION"; exit 0; }
 
@@ -73,11 +76,11 @@ for v in NS_AIG_TOKEN NS_AIG_SLUG LLM_API_KEY LLM_CA LLM_CA_PIN HTTPS_PROXY http
   if [ -n "${!v:-}" ]; then tmux set-environment -t $SESSION "$v" "${!v}"; fi
 done
 # 2. simulator (MuJoCo + web view on :8080)
-tmux new-window      -t $SESSION -n sim    "$ACT && python sim_g1_robot.py --robot g1d --auto_reset --web_port 8080 --web_host $BIND$HEADLESS --twin_url http://127.0.0.1:3000; read"
+tmux new-window      -t $SESSION -n sim    "$ACT && python sim_g1_robot.py --robot g1d --auto_reset --web_port 8080 --web_host $BIND$HEADLESS --twin_url http://127.0.0.1:3000$SCENE_ARG; read"
 # 3. port-8000 "model": replay server (packing) or twin_policy_server (console commands), no GPU
 [ -n "$MODEL_WIN" ] && tmux new-window -t $SESSION -n $MODEL_WIN "$ACT && $MODEL_CMD; read"
 # 4. client — model driving the robot through the PEP (give the others a head start)
-tmux new-window      -t $SESSION -n client "$ACT && sleep 6 && UNITREE_IMAGE_SERVER=127.0.0.1 python robot_client.py --control_freq 15$SERVER_ARG --pep_url http://127.0.0.1:3000; read"
+tmux new-window      -t $SESSION -n client "$ACT && sleep 6 && UNITREE_IMAGE_SERVER=127.0.0.1 python robot_client.py --control_freq 15$SERVER_ARG --pep_url http://127.0.0.1:3000$SCENE_ARG; read"
 
 # 5-6. prompt control: llama-server (skipped if one already answers on :8081) and the prompt page
 if [ "$PROMPT" = 1 ]; then
