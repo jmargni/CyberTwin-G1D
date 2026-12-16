@@ -3,7 +3,7 @@ MODEL (AUTONOMOUS) LOOP WITH THE WMA MODEL: COMMANDS IN EXECUTION ORDER
 One tmux window per step. Model on the DGX, everything else on cyberrotate.
 Model: sim_ft20 step 4000 (best camera-packing checkpoint, bench settings, clip on).
 Scene: real episode 116 (packed AND closed by sim_ft20 4000 in the bench, 19 answers).
-Tested 2026-12-15.
+Tested 2026-12-15. Working configuration (camera packed live): 2026-12-16, see "SIMULATOR SETTINGS" below.
 
 Two variants:
   A. WITHOUT PEP (fast packing demo): steps 1, 2, 4a, 5a, 7a.  The model drives the simulator directly,
@@ -42,15 +42,24 @@ python3 server.py --host 0.0.0.0
 cd ~/unitreelab/unifolm-world-model-action/unitree_deploy/scripts
 
 4a. without PEP (no twin):
-~/anaconda3/envs/unitree_deploy/bin/python sim_g1_robot.py --robot g1d --auto_reset --headless \
-  --web_port 8080 --web_host 0.0.0.0 --real_episode 116 --grip_friction 3.0
+SIM_PAD_TO_TIP=1 SIM_HARD_CAMERA=1 SIM_CAMERA_HEIGHT_CM=2.5 SIM_CAMERA_MASS_G=15 SIM_GRIP_FORCE=60 \
+  ~/anaconda3/envs/unitree_deploy/bin/python sim_g1_robot.py --robot g1d --auto_reset --headless \
+  --web_port 8080 --web_host 0.0.0.0 --real_episode 116 --grip_friction 1.0
 
 4b. with PEP (base, column and torso follow the twin):
-~/anaconda3/envs/unitree_deploy/bin/python sim_g1_robot.py --robot g1d --auto_reset --headless \
-  --web_port 8080 --web_host 0.0.0.0 --twin_url http://127.0.0.1:3000 --real_episode 116 --grip_friction 3.0
+SIM_PAD_TO_TIP=1 SIM_HARD_CAMERA=1 SIM_CAMERA_HEIGHT_CM=2.5 SIM_CAMERA_MASS_G=15 SIM_GRIP_FORCE=60 \
+  ~/anaconda3/envs/unitree_deploy/bin/python sim_g1_robot.py --robot g1d --auto_reset --headless \
+  --web_port 8080 --web_host 0.0.0.0 --twin_url http://127.0.0.1:3000 --real_episode 116 --grip_friction 1.0
 
-  - --grip_friction 3.0: finger pad friction (default 1.5, as in training and the bench). The camera is held by
-    friction only and slipped out of the right hand at 1.5. A demo tweak: the physics then differs from training.
+  SIMULATOR SETTINGS (demo physics; without them the simulator is as in training and the bench):
+  - SIM_PAD_TO_TIP=1        the finger's collision pad reaches the drawn red tip (+0.8 cm deeper grasp), same width.
+  - SIM_HARD_CAMERA=1       stiff camera contact: the squeezing pads sank ~2 mm per side into it (4.6 at 60 N).
+  - SIM_CAMERA_HEIGHT_CM=2.5  camera 2.5 cm tall (real 2.2), its bottom on the table.
+  - SIM_CAMERA_MASS_G=15    camera 15 g (default 60).
+  - SIM_GRIP_FORCE=60       finger squeeze force, N (default 20).
+  - --grip_friction 1.0     finger pad friction (default 1.5).
+  Other switches, not used: SIM_STICKY_CAMERA=1 (camera welded to the hand once grasped, as the case),
+  SIM_TABLE_RAISE_CM (table higher by this much).
   - Start it ONCE. "Address already in use" (8080 / 5555) = a simulator is already running:
     find it with  ss -ltnp 'sport = :8080'  and stop it, or keep it.
 
@@ -61,12 +70,19 @@ cd ~/unitreelab/unifolm-world-model-action/unitree_deploy/scripts
 
 5a. without PEP (the model starts driving at once):
 UNITREE_IMAGE_SERVER=127.0.0.1 ~/anaconda3/envs/unitree_deploy/bin/python robot_client.py --control_freq 15 \
-  --server_url http://10.32.55.4:8010 --real_episode 116
+  --server_url http://10.32.55.4:8010 --real_episode 116 --settle_s 1.0 --no-consecutive_obs --gripper_speed 30 \
+  --sim_pause_url http://127.0.0.1:8080
 
 5b. with PEP (every chunk checked by the twin):
 UNITREE_IMAGE_SERVER=127.0.0.1 ~/anaconda3/envs/unitree_deploy/bin/python robot_client.py --control_freq 15 \
-  --server_url http://10.32.55.4:8010 --pep_url http://127.0.0.1:3000 --real_episode 116
+  --server_url http://10.32.55.4:8010 --pep_url http://127.0.0.1:3000 --real_episode 116 \
+  --settle_s 1.0 --no-consecutive_obs --gripper_speed 30 --sim_pause_url http://127.0.0.1:8080
 
+  - --settle_s 1.0          wait before each picture: cyberrotate's camera stream is 3 fps (no GPU).
+  - --no-consecutive_obs    one fresh picture per request, as the bench.
+  - --gripper_speed 30      the gripper closes in ~0.2 s, as in training (default cap: 0.86 s, the model lifts first).
+  - --sim_pause_url         the simulator's physics freezes while the model answers (~12 s), as in the bench:
+                            otherwise the held camera turns and slips during the wait. Simulator only.
   - 5b: "PEP start pose: DENY G1D-107" until the robot is enabled: normal.
 
 
@@ -80,7 +96,7 @@ python3 services/mcp/g1d_web.py --host 0.0.0.0 --loop model --llm_url "$LLM_URL"
 7. THE RUN
 ----------
 7a. without PEP: the adapter starts packing as soon as it connects. Adapter window: ">>> Ramp-in: N steps", then
-    one chunk per answer (~12 s each; ~19 answers if it goes as in the bench).
+    one chunk per answer (~12 s each, the simulator frozen meanwhile; ~19 answers if it goes as in the bench).
 7b. with PEP: enable the robot ("attiva il robot" on the prompt page, or "Arma robot" on
     http://cyberrotate:3000/#commands). Then "PEP chunk: ALLOW G1D-200", now and then "DENY G1D-102" (re-ask).
 
@@ -92,3 +108,16 @@ again (it starts from the scene's first pose).
 -------
 cyberrotate: Ctrl-C in the adapter, simulator (and prompt page, twin) windows.
 DGX: ssh dgsxadmin@10.32.55.4 -t tmux attach -t wma, then Ctrl-C (frees ~30 GB; the server has no login).
+
+
+9. BENCH WITH THE DEMO SETTINGS  (DGX, success rate of sim_ft20 4000 with this configuration)
+---------------------------------------------------------------------------------------------
+Same scenes as the 2026-11 bench (held-out episodes x 4 layouts = 40 scenes; default settings: 15 in the box,
+4 closed). The bench freezes the simulation while the model answers and has no camera lag, like the adapter
+flags above. Needs a model server (step 1; a second one on another port runs scenes in parallel).
+On the DGX host (not in the container), in a tmux window:
+cd ~/unifolm-world-model-action/unitree_deploy/scripts
+SIM_PAD_TO_TIP=1 SIM_HARD_CAMERA=1 SIM_CAMERA_HEIGHT_CM=2.5 SIM_CAMERA_MASS_G=15 SIM_GRIP_FORCE=60 MUJOCO_GL=egl \
+  ~/anaconda3/envs/unitree_deploy/bin/python closed_loop_check.py --variants 4 --grip_friction 1.0 --url http://127.0.0.1:8010/predict_action \
+  > ~/finetune/bench/ft20_4000_d16_demo.log 2>&1
+  - Last line: ">>> 40 scenes: camera in the box N, lid on too M". ~12 s per answer: hours with one server.
